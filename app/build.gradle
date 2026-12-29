@@ -1,0 +1,58 @@
+import java.security.MessageDigest
+
+plugins { id 'com.android.application' }
+
+// Xray core for Android. Change the version and its hash together.
+def xrayVersion = '26.12.22'
+def xraySha256 = '6dd2e2a0d7a07713790b96109020667594db920153c5a0e924a7dbfa166330e0'
+def xrayAar = file('libs/libv2ray-' + xrayVersion + '.aar')
+
+def sha256 = { File f ->
+    def md = MessageDigest.getInstance('SHA-256')
+    f.eachByte(1 << 16) { buf, n -> md.update(buf, 0, n) }
+    md.digest().encodeHex().toString()
+}
+
+tasks.register('downloadXray') {
+    outputs.file(xrayAar)
+    doLast {
+        if (!xrayAar.exists() || sha256(xrayAar) != xraySha256) {
+            xrayAar.parentFile.mkdirs()
+            new URL("https://github.com/2dust/AndroidLibXrayLite/releases/download/v${xrayVersion}/libv2ray.aar")
+                    .withInputStream { i -> xrayAar.withOutputStream { o -> o << i } }
+        }
+        if (sha256(xrayAar) != xraySha256) {
+            xrayAar.delete()
+            throw new GradleException('Xray core checksum mismatch')
+        }
+    }
+}
+
+android {
+    namespace 'com.hvpn.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.hvpn.app'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+            universalApk false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation files(xrayAar).builtBy('downloadXray')
+}
