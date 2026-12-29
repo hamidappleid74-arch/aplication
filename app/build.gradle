@@ -13,18 +13,25 @@ def sha256 = { File f ->
     md.digest().encodeHex().toString()
 }
 
-tasks.register('downloadXray') {
-    outputs.file(xrayAar)
-    doLast {
-        if (!xrayAar.exists() || sha256(xrayAar) != xraySha256) {
-            xrayAar.parentFile.mkdirs()
-            new URL("https://github.com/2dust/AndroidLibXrayLite/releases/download/v${xrayVersion}/libv2ray.aar")
-                    .withInputStream { i -> xrayAar.withOutputStream { o -> o << i } }
-        }
-        if (sha256(xrayAar) != xraySha256) {
-            xrayAar.delete()
-            throw new GradleException('Xray core checksum mismatch')
-        }
+// Downloaded while Gradle configures the project: Android Studio needs the file
+// during Sync, before any build task runs.
+if (!xrayAar.exists() || sha256(xrayAar) != xraySha256) {
+    def url = "https://github.com/2dust/AndroidLibXrayLite/releases/download/v${xrayVersion}/libv2ray.aar"
+    def part = file(xrayAar.path + '.part')
+    part.parentFile.mkdirs()
+    logger.lifecycle("Downloading Xray core: ${url}")
+    try {
+        def connection = new URL(url).openConnection()
+        connection.connectTimeout = 30000
+        connection.readTimeout = 60000
+        connection.inputStream.withCloseable { i -> part.withOutputStream { o -> o << i } }
+        if (sha256(part) != xraySha256) throw new IOException('checksum mismatch')
+        xrayAar.delete()
+        if (!part.renameTo(xrayAar)) throw new IOException('cannot rename ' + part)
+    } catch (IOException e) {
+        part.delete()
+        throw new GradleException("Xray core download failed (${e.message}). " +
+                "Download ${url} manually and save it as ${xrayAar}", e)
     }
 }
 
@@ -36,8 +43,8 @@ android {
         applicationId 'com.hvpn.app'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '1.0.0'
+        versionCode 2
+        versionName '2.0.0'
     }
     splits {
         abi {
@@ -54,5 +61,5 @@ android {
 }
 
 dependencies {
-    implementation files(xrayAar).builtBy('downloadXray')
+    implementation files(xrayAar)
 }

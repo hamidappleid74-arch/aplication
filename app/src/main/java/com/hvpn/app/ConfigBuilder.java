@@ -7,65 +7,12 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Imports user text and builds the full Xray config. Has no Android dependency. */
+/** Builds the full Xray config from a share link or JSON. Has no Android dependency. */
 final class ConfigBuilder {
     static final String TUN_TAG = "hvpn-tun";
     private static final String DNS_TAG = "hvpn-dns";
 
     private ConfigBuilder() {}
-
-    static final class Item {
-        final String name, raw;
-        Item(String name, String raw) { this.name = name; this.raw = raw; }
-    }
-
-    static final class ImportResult {
-        final List<Item> items = new ArrayList<>();
-        String error;
-        /** True if a config asked to skip certificate checks, which Xray no longer allows. */
-        boolean insecureIgnored;
-    }
-
-    /** Accepts links (one per line), a base64 list of links, or Xray JSON. */
-    static ImportResult importText(String text) {
-        ImportResult r = new ImportResult();
-        text = text == null ? "" : text.replace("\uFEFF", "").trim();
-        if (text.isEmpty()) { r.error = "متنی وارد نشده است"; return r; }
-        if (text.startsWith("{") || text.startsWith("[")) {
-            try {
-                JSONArray all = text.startsWith("[") ? new JSONArray(text)
-                        : new JSONArray().put(new JSONObject(text));
-                for (int i = 0; i < all.length(); i++) {
-                    JSONObject o = all.getJSONObject(i);
-                    build(o.toString());
-                    r.insecureIgnored |= o.toString().replace(" ", "").contains("\"allowInsecure\":true");
-                    r.items.add(new Item(jsonName(o), o.toString()));
-                }
-            } catch (JSONException | IllegalArgumentException e) {
-                r.error = "JSON نامعتبر است: " + e.getMessage();
-            }
-            return r;
-        }
-        if (!text.contains("://")) {
-            try { text = LinkParser.b64(text); } catch (IllegalArgumentException ignored) { }
-        }
-        for (String line : text.split("[\\r\\n]+")) {
-            line = line.trim();
-            if (line.isEmpty()) continue;
-            if (!LinkParser.isLink(line)) {
-                if (r.error == null) r.error = "این متن کانفیگ شناخته‌شده‌ای نیست";
-                continue;
-            }
-            try {
-                r.items.add(new Item(LinkParser.parse(line).getString("_name"), line));
-                String l = line.toLowerCase(java.util.Locale.ROOT);
-                r.insecureIgnored |= l.contains("insecure=1") || l.contains("insecure=true");
-            } catch (JSONException | IllegalArgumentException e) {
-                r.error = "کانفیگ نامعتبر: " + e.getMessage();
-            }
-        }
-        return r;
-    }
 
     static String build(String raw) throws JSONException {
         JSONObject c;
@@ -83,7 +30,12 @@ final class ConfigBuilder {
         }
         JSONArray outs = c.getJSONArray("outbounds");
         if (outs.length() == 0) throw new IllegalArgumentException("بخش outbounds خالی است");
-        for (int i = 0; i < outs.length(); i++) modernize(outs.getJSONObject(i));
+        for (int i = 0; i < outs.length(); i++) {
+            JSONObject o = outs.getJSONObject(i);
+            modernize(o);
+            // Traffic of untagged outbounds is not counted by Xray.
+            if (o.optString("tag").isEmpty()) o.put("tag", "out-" + i);
+        }
         outs.put(new JSONObject().put("tag", DNS_TAG).put("protocol", "dns"));
 
         // Local listeners are not needed: all traffic enters through the TUN.
@@ -93,6 +45,10 @@ final class ConfigBuilder {
                 .put("sniffing", new JSONObject().put("enabled", true)
                         .put("destOverride", new JSONArray().put("http").put("tls").put("quic")))));
         c.put("log", new JSONObject().put("loglevel", "warning"));
+        // Per-outbound counters, read by the service to measure usage.
+        c.put("stats", new JSONObject());
+        c.put("policy", new JSONObject().put("system", new JSONObject()
+                .put("statsOutboundUplink", true).put("statsOutboundDownlink", true)));
 
         JSONObject dns = c.optJSONObject("dns");
         if (dns == null) dns = new JSONObject();
@@ -148,18 +104,26 @@ final class ConfigBuilder {
         }
     }
 
+    /**
+     * Sums "tag,uplink|downlink,bytes;" records into {up, down}. Traffic that does not go
+     * through the proxy (direct, block, DNS hand-off) is not counted.
+     */
+    static long[] usage(String stats) {
+        long[] sum = new long[2];
+        if (stats == null) return sum;
+        for (String record : stats.split(";")) {
+            String[] f = record.split(",");
+            if (f.length != 3 || f[0].equals(DNS_TAG) || f[0].equals("direct") || f[0].equals("block"))
+                continue;
+            sum[f[1].equals("uplink") ? 0 : 1] += Long.parseLong(f[2]);
+        }
+        return sum;
+    }
+
     private static void merge(JSONObject from, JSONObject to) throws JSONException {
         for (java.util.Iterator<String> it = from.keys(); it.hasNext(); ) {
             String k = it.next();
             to.put(k, from.get(k));
         }
-    }
-
-    private static String jsonName(JSONObject o) {
-        String n = o.optString("remarks", o.optString("_name"));
-        if (!n.isEmpty()) return n;
-        JSONArray outs = o.optJSONArray("outbounds");
-        JSONObject first = outs == null ? o : outs.optJSONObject(0);
-        return "JSON · " + (first == null ? "" : first.optString("protocol"));
     }
 }

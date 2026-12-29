@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- نشانی فایل api.php روی سایت شما -->
+    <string name="api_url" translatable="false">https://paeizbahar.site/hvpn-api/api.php</string>
+    <!-- کلید عمومی که صفحهٔ setup.php نشان می‌دهد؛ کامل و بدون فاصله -->
+    <string name="server_public_key" translatable="false"></string>
+</resources>
