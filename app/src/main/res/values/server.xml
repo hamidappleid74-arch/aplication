@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- نشانی فایل api.php روی سایت شما -->
-    <string name="api_url" translatable="false">https://paeizbahar.site/hvpn-api/api.php</string>
+    <string name="api_url" translatable="false">https://paeizbahar.site/server/hvpn-api/api.php</string>
     <!-- کلید عمومی که صفحهٔ setup.php نشان می‌دهد؛ کامل و بدون فاصله -->
     <string name="server_public_key" translatable="false">MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyXsiD0xMaRWd/vd5qPB3mSQK0T+DDbHjIKLZWTPgV+vqdhyBsv4gwfXApWLSEfHJxqJIWUFRnAtuVyJTi91XqFolvvbP4o+kNB+N3+XbQsrcIgK6ZW4LNkx5lmXpNNFNx9iYreOwzUzdK3w9b63jnw40+R4+35i4p6i9XwVbeeBeEhiNn4CNjyhaygXmaMyNCWjSk14DQCTzB5HF7h9lOBelFRDS1eMyqtV/szd9rINILgJm8lXpWGoSfKp6FKYQSOT3c1J5zca97RRtPjf+7AdkZlLjjhuGOBjpLuAm78eQKqAGalyxVfdNNWNY2DXONALAvdiKyi4Xy0A9b0HyMQIDAQAB</string>
 </resources>
