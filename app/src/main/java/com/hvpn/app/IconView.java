@@ -11,7 +11,8 @@ import android.view.View;
 final class IconView extends View {
     static final int HOME = 1, SERVERS = 2, CHART = 3, PROFILE = 4, BELL = 5, GEAR = 6, POWER = 7,
             CLOCK = 8, EXIT = 9, REFRESH = 10, EYE = 11, SHIELD = 12, WALLET = 13, ENTER = 14,
-            PHONE = 15, LOCK = 16, KEY = 17, SIGNAL = 18, CHECK = 19, INFO = 20, CARD = 21, FINGER = 22;
+            PHONE = 15, LOCK = 16, KEY = 17, SIGNAL = 18, CHECK = 19, INFO = 20, CARD = 21, FINGER = 22,
+            CART = 23, CHEVRON = 24;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -174,6 +175,18 @@ final class IconView extends View {
                 cv.drawLine(cx - 6 * u, cy, cx - 2 * u, cy + 4 * u, p);
                 cv.drawLine(cx - 2 * u, cy + 4 * u, cx + 6.5f * u, cy - 5 * u, p);
                 return;
+            case CART:
+                path.moveTo(cx - 9.5f * u, cy - 7.5f * u); path.lineTo(cx - 6.5f * u, cy - 7.5f * u);
+                path.lineTo(cx - 4 * u, cy + 4 * u); path.lineTo(cx + 6 * u, cy + 4 * u);
+                path.lineTo(cx + 8.5f * u, cy - 4 * u); path.lineTo(cx - 5.6f * u, cy - 4 * u);
+                cv.drawPath(path, p);
+                cv.drawCircle(cx - 3 * u, cy + 8 * u, 1.2f * u, p);
+                cv.drawCircle(cx + 5 * u, cy + 8 * u, 1.2f * u, p);
+                return;
+            case CHEVRON:
+                cv.drawLine(cx + 3 * u, cy - 6 * u, cx - 3 * u, cy, p);
+                cv.drawLine(cx - 3 * u, cy, cx + 3 * u, cy + 6 * u, p);
+                return;
             case FINGER:
                 for (int k = 0; k < 4; k++) {
                     float rr = (2 + 2.3f * k) * u;
@@ -194,14 +207,13 @@ final class IconView extends View {
 /** Flag-like rounded badge built from the country name inside the server title. */
 final class FlagView extends View {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private int top = 0xFF2BD9EA, mid = 0xFF0E2230, bottom = 0xFF2EE6A0;
-    private final RectF r = new RectF();
+    private int top = 0xFF5B4BF5, mid = 0xFFFFFFFF, bottom = 0xFF1FC8C8;
 
     FlagView(Context c, String serverName) {
         super(c);
         String n = serverName == null ? "" : serverName;
         if (n.contains("آلمان") || n.contains("Germany")) { top = 0xFF1A1A1A; mid = 0xFFD62828; bottom = 0xFFF2C230; }
-        else if (n.contains("فنلاند") || n.contains("Finland")) { top = 0xFF2F5FA8; mid = 0xFFFFFFFF; bottom = 0xFF2F5FA8; }
+        else if (n.contains("فنلاند") || n.contains("Finland")) { nordic = true; }
         else if (n.contains("هلند") || n.contains("Netherlands")) { top = 0xFFD62828; mid = 0xFFFFFFFF; bottom = 0xFF2F5FA8; }
         else if (n.contains("فرانسه") || n.contains("France")) { top = 0xFF2F5FA8; mid = 0xFFFFFFFF; bottom = 0xFFD62828; }
         else if (n.contains("انگلیس") || n.contains("England") || n.contains("بریتانیا")) { top = 0xFF2F5FA8; mid = 0xFFFFFFFF; bottom = 0xFFD62828; }
@@ -211,16 +223,24 @@ final class FlagView extends View {
         else if (n.contains("آمریکا") || n.contains("USA") || n.contains("United States")) { top = 0xFF2F5FA8; mid = 0xFFFFFFFF; bottom = 0xFFD62828; }
     }
 
+    private final Path circle = new Path();
+    private boolean nordic;
+
     @Override protected void onDraw(Canvas cv) {
         float w = getWidth(), h = getHeight();
-        r.set(0, 0, w, h);
-        float rad = h * 0.26f;
-        p.setColor(top); cv.drawRoundRect(r, rad, rad, p);
-        cv.save(); cv.clipRect(0, h / 3f, w, h * 2 / 3f);
-        p.setColor(mid); cv.drawRect(0, h / 3f, w, h * 2 / 3f, p); cv.restore();
-        cv.save(); cv.clipRect(0, h * 2 / 3f, w, h);
-        p.setColor(bottom); cv.drawRect(0, h * 2 / 3f, w, h, p); cv.restore();
-        p.setColor(0x33FFFFFF); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(1f, h * 0.05f));
-        cv.drawRoundRect(r, rad, rad, p);
+        circle.reset();
+        circle.addCircle(w / 2f, h / 2f, Math.min(w, h) / 2f, Path.Direction.CW);
+        cv.save();
+        cv.clipPath(circle);
+        p.setColor(top); cv.drawRect(0, 0, w, h / 3f, p);
+        p.setColor(mid); cv.drawRect(0, h / 3f, w, h * 2 / 3f, p);
+        p.setColor(bottom); cv.drawRect(0, h * 2 / 3f, w, h, p);
+        if (nordic) {
+            p.setColor(0xFFFFFFFF); cv.drawRect(0, 0, w, h, p);
+            p.setColor(0xFF0A4595);
+            cv.drawRect(0, h * 0.39f, w, h * 0.61f, p);
+            cv.drawRect(w * 0.28f, 0, w * 0.5f, h, p);
+        }
+        cv.restore();
     }
 }

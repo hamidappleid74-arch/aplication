@@ -54,22 +54,26 @@ public final class HvpnService extends VpnService {
     private Prober prober;
     private String currentConfig; // main thread only
     private boolean switching;    // main thread only
-    private static final long STATS_MS = 2000, RECHECK_MS = 60_000;
+    private static final long STATS_MS = 1000, RECHECK_MS = 60_000;
 
     private final Runnable statsTick = new Runnable() {
         @Override public void run() {
             if (state != State.ON) return;
             worker.execute(HvpnService.this::countTraffic);
             String blocked = account.blocked();
-            if (blocked != null) stop(blocked);
-            else main.postDelayed(this, STATS_MS);
+            if (blocked != null) {
+                stop(blocked);
+                return;
+            }
+            leaveFullServer();
+            main.postDelayed(this, STATS_MS);
         }
     };
     private final Runnable recheck = new Runnable() {
         @Override public void run() {
             if (state != State.ON) return;
             int id = session;
-            prober.test(account.servers(), () -> { if (id == session) reconsider(); });
+            prober.test(account.usableServers(), () -> { if (id == session) reconsider(); });
             main.postDelayed(this, RECHECK_MS);
         }
     };
@@ -121,16 +125,17 @@ public final class HvpnService extends VpnService {
         else
             startForeground(1, notification("در حال تست سرورها…"));
         String blocked = account.blocked();
-        if (blocked != null || account.servers().isEmpty()) {
-            finish(blocked != null ? blocked : "هنوز سروری دریافت نشده است");
+        if (blocked != null || account.usableServers().isEmpty()) {
+            finish(blocked != null ? blocked : account.servers().isEmpty() ? "هنوز سروری دریافت نشده است"
+                    : "محدودیت مصرف سرورهای شما تمام شده است");
             return;
         }
         // Every connect starts with a fresh test of all servers.
-        prober.test(account.servers(), () -> { if (id == session) start(id); });
+        prober.test(account.usableServers(), () -> { if (id == session) start(id); });
     }
 
     private Account.Server chosen(int current) {
-        java.util.List<Account.Server> servers = account.servers();
+        java.util.List<Account.Server> servers = account.usableServers();
         java.util.List<Integer> ids = new java.util.ArrayList<>();
         for (Account.Server s : servers) ids.add(s.id);
         int best = Selector.choose(ids, prober.delays(), current, account.pinned());
@@ -155,8 +160,8 @@ public final class HvpnService extends VpnService {
                 if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false);
                 tun = builder.establish();
                 if (tun == null) throw new IllegalStateException("مجوز VPN داده نشده است");
+                account.startSession(newSessionId(), server.id);
                 core.startLoop(ConfigBuilder.build(server.config), tun.getFd());
-                account.startSession(java.util.UUID.randomUUID().toString().replace("-", ""));
             } catch (Exception e) {
                 Log.e(TAG, "connect failed: " + e.getClass().getSimpleName());
                 teardown();
@@ -193,6 +198,8 @@ public final class HvpnService extends VpnService {
                 if (tun != null) {
                     countTraffic();
                     core.stopLoop();
+                    // Each server has its own session so its cap is counted correctly.
+                    account.startSession(newSessionId(), server.id);
                     core.startLoop(ConfigBuilder.build(server.config), tun.getFd());
                     ok = true;
                 }
@@ -213,11 +220,21 @@ public final class HvpnService extends VpnService {
         });
     }
 
+    private static String newSessionId() {
+        return java.util.UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** Moves away as soon as the cap of the current server is used up. */
+    private void leaveFullServer() {
+        for (Account.Server s : account.servers())
+            if (s.id == currentServer && s.full()) reconsider();
+    }
+
     /** Switches if another server is now the better choice, or the current one changed. */
     private void reconsider() {
         if (state != State.ON || switching) return;
         Account.Server next = chosen(currentServer);
-        if (next == null) stop("سرور فعالی وجود ندارد");
+        if (next == null) stop("سرور قابل استفاده‌ای ندارید؛ محدودیت مصرف تمام شده است");
         else if (next.id != currentServer || !next.config.equals(currentConfig)) switchTo(next);
     }
 
@@ -230,7 +247,7 @@ public final class HvpnService extends VpnService {
             return;
         }
         boolean known = false, same = false;
-        for (Account.Server s : account.servers()) {
+        for (Account.Server s : account.usableServers()) {
             if (s.id == currentServer) {
                 known = true;
                 same = s.config.equals(currentConfig);

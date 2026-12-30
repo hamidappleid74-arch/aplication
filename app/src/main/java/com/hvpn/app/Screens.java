@@ -39,7 +39,7 @@ final class Screens {
         e.setTextSize(14);
         e.setTypeface(Ui.type(a, Ui.W_REGULAR));
         e.setTextColor(Ui.TEXT);
-        e.setHintTextColor(Ui.DIM);
+        e.setHintTextColor(Ui.MUTED);
         e.setBackground(null);
         e.setSingleLine(true);
         e.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
@@ -49,10 +49,10 @@ final class Screens {
     }
 
     static TextView primary(Activity a, String label) {
-        TextView v = Ui.text(a, label, 15.5f, Ui.INK, Ui.W_BOLD);
+        TextView v = Ui.text(a, label, 15.5f, Ui.WHITE, Ui.W_BOLD);
         v.setGravity(Gravity.CENTER);
         v.setMinHeight(Ui.dp(a, 52));
-        v.setBackground(Ui.rippleOf(Ui.grad(a, 26, Ui.CYAN, Ui.GREEN, false)));
+        v.setBackground(Ui.rippleOf(Ui.grad(a, 16, Ui.VIOLET, Ui.ACCENT, false)));
         return v;
     }
 
@@ -61,7 +61,7 @@ final class Screens {
         LinearLayout b = new LinearLayout(a);
         b.setGravity(Gravity.CENTER);
         b.setMinimumHeight(Ui.dp(a, 48));
-        b.setBackground(Ui.rippleOf(Ui.box(a, 24, Ui.CARD, Ui.STROKE, 1)));
+        b.setBackground(Ui.rippleOf(Ui.box(a, 16, Ui.CARD, Ui.STROKE, 1)));
         b.addView(Ui.icon(a, icon, 18, color));
         TextView t = Ui.text(a, label, 13, color, Ui.W_MEDIUM);
         t.setPaddingRelative(Ui.dp(a, 8), 0, 0, 0);

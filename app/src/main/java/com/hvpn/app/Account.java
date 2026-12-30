@@ -31,15 +31,12 @@ final class Account {
     static final class Server {
         final int id;
         final String name, config;
-        Server(int id, String name, String config) { this.id = id; this.name = name; this.config = config; }
-    }
-    static final class Plan {
-        final int id;
-        final String name;
-        final long quota, days, price;
-        Plan(int id, String name, long quota, long days, long price) {
-            this.id = id; this.name = name; this.quota = quota; this.days = days; this.price = price;
+        /** Cap for this user on this server, or 0; "left" already includes traffic not yet reported. */
+        final long limit, left;
+        Server(int id, String name, String config, long limit, long left) {
+            this.id = id; this.name = name; this.config = config; this.limit = limit; this.left = left;
         }
+        boolean full() { return config.isEmpty() || (limit > 0 && left <= 0); }
     }
     static final class News {
         final int id;
@@ -47,22 +44,7 @@ final class Account {
         final long at;
         News(int id, String title, String body, long at) { this.id = id; this.title = title; this.body = body; this.at = at; }
     }
-    static final class LogEntry {
-        final long amount, balance, at;
-        final String note;
-        LogEntry(long amount, long balance, String note, long at) {
-            this.amount = amount; this.balance = balance; this.note = note; this.at = at;
-        }
-    }
-    static final class Payment {
-        final long amount, at;
-        final String status, ref;
-        Payment(long amount, String status, String ref, long at) {
-            this.amount = amount; this.status = status; this.ref = ref; this.at = at;
-        }
-    }
-
-    private static final long SYNC_SECONDS = 10, REPORT_MS = 60_000;
+    private static final long SYNC_SECONDS = 8;
     private static Account instance;
 
     static synchronized Account get(Context c) {
@@ -76,20 +58,19 @@ final class Account {
     private final ScheduledExecutorService net = Executors.newSingleThreadScheduledExecutor();
     private final ScheduledExecutorService sched = Executors.newSingleThreadScheduledExecutor();
     private ScheduledFuture<?> timer;
-    private long lastReport, lastSaved;
+    private long lastSaved;
+    private volatile boolean syncing;
     private int holders;
 
     // Guarded by "this".
     private String token, username, rev = "", status = "ok";
-    private long quota, used, days, expiresAt, clockOffset, wallet;
+    private long quota, used, days, expiresAt, clockOffset;
     private int maxDevices = 5;
-    private boolean gateway;
     private List<Server> servers = new ArrayList<>();
-    private List<Plan> plans = new ArrayList<>();
     private List<News> news = new ArrayList<>();
-    private List<LogEntry> log = new ArrayList<>();
-    private List<Payment> payments = new ArrayList<>();
-    private boolean billingLoaded;
+    private JSONArray limits = new JSONArray();
+    private boolean checkPayment;
+    private int runningServer;
     private int seenNews;
     private Ledger ledger;
     private String runningSession;
@@ -113,8 +94,6 @@ final class Account {
         try {
             String cached = vault.get("state");
             if (token != null && cached != null) apply(new JSONObject(cached));
-            String saved = username == null ? null : vault.get("reports." + username);
-            if (saved != null) applyReports(new JSONObject(saved));
             if (username != null) {
                 String s = vault.get("seen." + username);
                 if (s != null) seenNews = Integer.parseInt(s);
@@ -155,9 +134,7 @@ final class Account {
     synchronized boolean online() { return online; }
     synchronized long quota() { return quota; }
     synchronized long used() { return used; }
-    synchronized long wallet() { return wallet; }
     synchronized int maxDevices() { return maxDevices; }
-    synchronized boolean gateway() { return gateway; }
     synchronized long remaining() { return Math.max(0, quota - used - ledger.pending()); }
 
     /** Whole days of subscription bought; shown before the countdown starts. */
@@ -166,13 +143,31 @@ final class Account {
     /** Bytes that the server has not counted yet. Shown only as an estimate. */
     synchronized long pending() { return ledger.pending(); }
 
-    synchronized List<Server> servers() { return new ArrayList<>(servers); }
-    synchronized List<Plan> plans() { return new ArrayList<>(plans); }
-    synchronized List<News> news() { return new ArrayList<>(news); }
-    synchronized List<LogEntry> log() { return new ArrayList<>(log); }
-    synchronized List<Payment> payments() { return new ArrayList<>(payments); }
-    synchronized boolean billingLoaded() { return billingLoaded; }
+    /** All servers given to this user, with what is left of each cap. */
+    synchronized List<Server> servers() {
+        List<Server> out = new ArrayList<>();
+        for (Server s : servers) {
+            long limit = 0, left = 0;
+            for (int i = 0; i < limits.length(); i++) {
+                JSONObject l = limits.optJSONObject(i);
+                if (l != null && l.optInt("id") == s.id) {
+                    limit = l.optLong("limit");
+                    left = Math.max(0, limit - l.optLong("used") - ledger.pending(s.id));
+                }
+            }
+            out.add(new Server(s.id, s.name, s.config, limit, left));
+        }
+        return out;
+    }
 
+    /** Servers that can be connected to now. */
+    synchronized List<Server> usableServers() {
+        List<Server> out = servers();
+        out.removeIf(Server::full);
+        return out;
+    }
+
+    synchronized List<News> news() { return new ArrayList<>(news); }
     /** Announcements the user has not opened yet, newest first. */
     synchronized List<News> unreadNews() {
         List<News> out = new ArrayList<>();
@@ -220,7 +215,16 @@ final class Account {
     /** The screen and the service each hold the sync loop while they are alive. */
     synchronized void hold() {
         if (holders++ == 0)
-            timer = sched.scheduleWithFixedDelay(() -> { synchronized (this) { if (token == null) return; } net.execute(() -> sync(false)); }, 0, SYNC_SECONDS, TimeUnit.SECONDS);
+            timer = sched.scheduleWithFixedDelay(() -> {
+                synchronized (this) { if (token == null) return; }
+                // A slow connection must not pile up requests.
+                if (syncing) return;
+                syncing = true;
+                net.execute(() -> {
+                    sync();
+                    syncing = false;
+                });
+            }, 0, SYNC_SECONDS, TimeUnit.SECONDS);
     }
 
     synchronized void release() {
@@ -228,7 +232,6 @@ final class Account {
     }
 
     interface Result { void done(String error); }
-    interface PayResult { void done(String url, String error); }
 
     void login(String name, String password, Result result) {
         net.execute(() -> {
@@ -236,7 +239,7 @@ final class Account {
             try {
                 JSONObject r = Api.post(url, publicKey, new JSONObject()
                         .put("op", "login").put("username", name).put("password", password)
-                        .put("device", device).put("model", Build.MANUFACTURER + " " + Build.MODEL));
+                        .put("v", 2).put("device", device).put("model", Build.MANUFACTURER + " " + Build.MODEL));
                 if (r.optBoolean("ok")) {
                     synchronized (this) {
                         token = r.getString("token");
@@ -273,84 +276,10 @@ final class Account {
         });
     }
 
-    /** Sends a one-time code to the mobile number used as the username. */
-    void forgot(String name, Result result) {
-        net.execute(() -> {
-            String error = null;
-            try {
-                JSONObject r = Api.post(url, publicKey, new JSONObject().put("op", "forgot").put("username", name));
-                if (!r.optBoolean("ok")) error = text(r.optString("error"), r);
-            } catch (Exception e) {
-                error = "ارتباط با سایت برقرار نشد";
-            }
-            String failure = error;
-            main.post(() -> result.done(failure));
-        });
-    }
-
-    /** Sets a new password with the code from the SMS. */
-    void reset(String name, String code, String password, Result result) {
-        net.execute(() -> {
-            String error = null;
-            try {
-                JSONObject r = Api.post(url, publicKey, new JSONObject().put("op", "reset")
-                        .put("username", name).put("code", code).put("password", password));
-                if (!r.optBoolean("ok")) error = text(r.optString("error"), r);
-            } catch (Exception e) {
-                error = "ارتباط با سایت برقرار نشد";
-            }
-            String failure = error;
-            main.post(() -> result.done(failure));
-        });
-    }
-
-    /** Buys a plan from the wallet; remaining quota and time are reset by the server. */
-    void renew(int planId, Result result) {
-        op("renew", body -> body.put("plan", planId), result);
-    }
-
-    /** Starts a wallet top-up and returns the gateway address. */
-    void pay(long amount, PayResult result) {
-        net.execute(() -> {
-            String error = null, link = null;
-            try {
-                JSONObject r = Api.post(url, publicKey, new JSONObject().put("op", "pay").put("amount", amount));
-                if (r.optBoolean("ok")) link = r.optString("url");
-                else error = text(r.optString("error"), r);
-            } catch (Exception e) {
-                error = "ارتباط با سایت برقرار نشد";
-            }
-            String fError = error, fLink = link;
-            main.post(() -> result.done(fLink, fError));
-        });
-    }
-
-    /** Fetches the wallet ledger and payment history (also confirms a returning payment). */
-    void reports(Result result) { op("reports", null, result); }
-
-    /** Asks the server right now, reporting any pending traffic too. */
-    void refresh() { net.execute(() -> sync(true)); }
-
-    private interface Fill { void fill(JSONObject body) throws JSONException; }
-
-    private void op(String kind, Fill fill, Result result) {
-        net.execute(() -> {
-            String error = null;
-            try {
-                JSONObject request = new JSONObject().put("op", kind);
-                if (fill != null) fill.fill(request);
-                JSONObject r = postTokened(request);
-                if (r == null) { error = "وارد حساب خود شوید"; }
-                else if (!r.optBoolean("ok")) error = text(r.optString("error"), r);
-            } catch (Exception e) {
-                error = "ارتباط با سایت برقرار نشد";
-            }
-            String failure = error;
-            main.post(() -> {
-                result.done(failure);
-                changed();
-            });
-        });
+    /** Asks the server right now; after a payment it also confirms it. */
+    void refresh(boolean payment) {
+        synchronized (this) { checkPayment |= payment; }
+        net.execute(this::sync);
     }
 
     void logout() {
@@ -361,13 +290,16 @@ final class Account {
         });
     }
 
-    synchronized void startSession(String id) { runningSession = id; }
+    synchronized void startSession(String id, int serverId) {
+        runningSession = id;
+        runningServer = serverId;
+    }
 
     /** Counts traffic of the running session; saved at most every few seconds. */
     synchronized void addTraffic(long up, long down) {
         if (runningSession == null || up + down <= 0) return;
         try {
-            ledger.add(runningSession, up, down);
+            ledger.add(runningSession, runningServer, up, down);
         } catch (JSONException e) {
             Log.w("HVPN", "ledger", e);
         }
@@ -379,7 +311,7 @@ final class Account {
             runningSession = null;
             save();
         }
-        net.execute(() -> sync(true));
+        net.execute(this::sync);
     }
 
     private synchronized void save() {
@@ -387,10 +319,9 @@ final class Account {
         lastSaved = System.currentTimeMillis();
     }
 
-    private void sync(boolean reportNow) {
+    private void sync() {
         synchronized (this) { if (token == null) return; }
-        boolean due = reportNow || System.currentTimeMillis() - lastReport >= REPORT_MS;
-        report(due ? "sync+usage" : "sync");
+        report("sync");
         changed();
     }
 
@@ -401,8 +332,9 @@ final class Account {
             JSONArray sent = new JSONArray();
             synchronized (this) {
                 if (token == null) return;
-                if (!kind.equals("sync")) sent = ledger.report();
-                request.put("token", token).put("rev", rev).put("usage", sent);
+                sent = ledger.report();
+                request.put("token", token).put("rev", rev).put("usage", sent).put("v", 2);
+                if (checkPayment) request.put("check", 1);
             }
             JSONObject r = Api.post(url, publicKey, request);
             synchronized (this) {
@@ -414,7 +346,7 @@ final class Account {
                     return;
                 }
                 ledger.confirm(sent, runningSession);
-                if (!kind.equals("sync")) lastReport = System.currentTimeMillis();
+                if (request.has("check")) checkPayment = false;
                 save();
                 if (r.has("user")) apply(r);
             }
@@ -422,27 +354,6 @@ final class Account {
             // Never log the request: it carries the token.
             Log.w("HVPN", "sync failed: " + e.getClass().getSimpleName());
             synchronized (this) { online = false; }
-        }
-    }
-
-    /** Sends an op that needs the session token and applies the returned state. */
-    private JSONObject postTokened(JSONObject body) throws Exception {
-        JSONObject request;
-        synchronized (this) {
-            if (token == null) return null;
-            request = new JSONObject(body.toString()).put("token", token).put("rev", rev);
-        }
-        JSONObject r = Api.post(url, publicKey, request);
-        synchronized (this) {
-            online = true;
-            if (r.optBoolean("ok")) {
-                if (r.has("user")) apply(r);
-            } else if (r.optString("error").equals("auth")) {
-                forget();
-            } else if (r.optString("error").equals("disabled")) {
-                kick();
-            }
-            return r;
         }
     }
 
@@ -455,21 +366,10 @@ final class Account {
         used = u.getLong("used");
         days = u.getLong("days");
         expiresAt = u.isNull("expires_at") ? 0 : u.getLong("expires_at");
-        wallet = u.optLong("wallet");
         maxDevices = u.optInt("max_devices", 5);
         if (r.has("fresh_offset")) clockOffset = r.getLong("fresh_offset");
         else if (r.has("now")) clockOffset = r.getLong("now") - System.currentTimeMillis() / 1000;
-        if (r.has("gateway")) gateway = r.getBoolean("gateway");
-        if (r.has("plans")) {
-            List<Plan> next = new ArrayList<>();
-            JSONArray list = r.getJSONArray("plans");
-            for (int i = 0; i < list.length(); i++) {
-                JSONObject p = list.getJSONObject(i);
-                next.add(new Plan(p.getInt("id"), p.getString("name"), p.getLong("quota"),
-                        p.getLong("days"), p.getLong("price")));
-            }
-            plans = next;
-        }
+        if (r.has("limits")) limits = r.getJSONArray("limits");
         if (r.has("news")) {
             List<News> next = new ArrayList<>();
             JSONArray list = r.getJSONArray("news");
@@ -479,18 +379,12 @@ final class Account {
             }
             news = next;
         }
-        if (r.has("log") && r.has("payments")) {
-            JSONObject rep = new JSONObject().put("log", r.getJSONArray("log"))
-                    .put("payments", r.getJSONArray("payments"));
-            applyReports(rep);
-            if (username != null) vault.put("reports." + username, rep.toString());
-        }
         JSONArray list = r.optJSONArray("servers");
         if (list != null) {
             List<Server> next = new ArrayList<>();
             for (int i = 0; i < list.length(); i++) {
                 JSONObject s = list.getJSONObject(i);
-                next.add(new Server(s.getInt("id"), s.getString("name"), s.getString("config")));
+                next.add(new Server(s.getInt("id"), s.getString("name"), s.getString("config"), 0, 0));
             }
             servers = next;
             rev = r.optString("rev", rev);
@@ -501,35 +395,14 @@ final class Account {
         JSONArray all = new JSONArray();
         for (Server s : servers)
             all.put(new JSONObject().put("id", s.id).put("name", s.name).put("config", s.config));
-        JSONArray pl = new JSONArray(), nw = new JSONArray();
-        for (Plan p : plans)
-            pl.put(new JSONObject().put("id", p.id).put("name", p.name).put("quota", p.quota)
-                    .put("days", p.days).put("price", p.price));
+        JSONArray nw = new JSONArray();
         for (News n : news)
             nw.put(new JSONObject().put("id", n.id).put("title", n.title).put("body", n.body).put("at", n.at));
         JSONObject cached = new JSONObject().put("status", status).put("fresh_offset", clockOffset)
                 .put("now", System.currentTimeMillis() / 1000 + clockOffset)
-                .put("gateway", gateway).put("user", u).put("plans", pl).put("news", nw)
-                .put("servers", all).put("rev", rev);
+                .put("user", u).put("news", nw)
+                .put("servers", all).put("limits", limits).put("rev", rev);
         vault.put("state", cached.toString());
-    }
-
-    private synchronized void applyReports(JSONObject rep) throws JSONException {
-        List<LogEntry> nl = new ArrayList<>();
-        JSONArray a = rep.optJSONArray("log");
-        for (int i = 0; a != null && i < a.length(); i++) {
-            JSONObject o = a.getJSONObject(i);
-            nl.add(new LogEntry(o.optLong("amount"), o.optLong("balance"), o.optString("note"), o.optLong("at")));
-        }
-        List<Payment> np = new ArrayList<>();
-        JSONArray b = rep.optJSONArray("payments");
-        for (int i = 0; b != null && i < b.length(); i++) {
-            JSONObject o = b.getJSONObject(i);
-            np.add(new Payment(o.optLong("amount"), o.optString("status"), o.optString("ref"), o.optLong("at")));
-        }
-        log = nl;
-        payments = np;
-        billingLoaded = true;
     }
 
     /** Turns a server error code into a sentence for the screen. */
@@ -540,13 +413,6 @@ final class Account {
             case "disabled": return "حساب شما توسط مدیر غیرفعال شده است";
             case "devices": return "سقف دستگاه‌های مجاز (" + r.optInt("max", 5) + " دستگاه) پر شده است";
             case "update": return "نسخهٔ برنامه قدیمی است؛ نسخهٔ جدید را نصب کنید";
-            case "sms": return "ارسال پیامک در سایت هنوز تنظیم نشده است";
-            case "code": return "کد نادرست یا منقضی شده است";
-            case "weak": return "رمز باید حداقل ۶ نویسه باشد";
-            case "plan": return "این بسته دیگر در دسترس نیست";
-            case "funds": return "موجودی کیف پول کافی نیست؛ اول کیف پول را شارژ کنید";
-            case "amount": return "مبلغ شارژ باید بین ۱۰ هزار تا ۵۰ میلیون تومان باشد";
-            case "gateway": return "درگاه پرداخت در سایت هنوز تنظیم نشده است";
             case "auth": return "نشست شما منقضی شد؛ دوباره وارد شوید";
             default: return "خطای سرور";
         }
@@ -563,14 +429,9 @@ final class Account {
         rev = "";
         status = "ok";
         quota = used = days = expiresAt = 0;
-        wallet = 0;
-        gateway = false;
-        billingLoaded = false;
+        limits = new JSONArray();
         servers = new ArrayList<>();
-        plans = new ArrayList<>();
         news = new ArrayList<>();
-        log = new ArrayList<>();
-        payments = new ArrayList<>();
         pinned = -1;
         vault.put("token", null);
         vault.put("state", null);

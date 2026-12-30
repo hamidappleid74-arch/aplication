@@ -1,24 +1,26 @@
 package com.hvpn.app;
 
 import android.app.Activity;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.Switch;
 import android.widget.TextView;
 
+import java.util.List;
 import java.util.Map;
 
-/** The home screen and the server list (also used alone as the servers tab). */
+/** The only signed-in screen: usage, connect button and server list. */
 final class Home {
     interface Actions {
         void toggle();
-        void open(int tab);
+        void buy();
         void testDelay();
         void testServers();
         void select(int id);
         void auto(boolean on);
+        void readNews(Account.News n);
         void logout();
     }
 
@@ -27,14 +29,14 @@ final class Home {
     private final Prober prober;
     private final Actions actions;
 
-    private TextView badge, bellDot, gigs, ofTotal, percent, daysText, clockText, wallet, warning, news;
-    private TextView buttonLabel, status, delay, mode;
+    private TextView gigs, unit, percent, ofTotal, badge, timeText, warning, newsTitle, newsBody;
+    private TextView button, status, delay, mode;
+    private View dot;
     private RingView ring;
-    private IconView power;
-    private LinearLayout button, list;
+    private LinearLayout news, delayRow, list;
     private FrameLayout halo;
-    private Switch autoSwitch;
-    private boolean filling;
+    private TextView offline;
+    private final Map<Integer, TextView> limitNotes = new java.util.HashMap<>();
 
     Home(Activity a, Account account, Prober prober, Actions actions) {
         this.a = a;
@@ -55,235 +57,314 @@ final class Home {
         return Screens.margins(Ui.wide(), a, 0, top, 0, bottom);
     }
 
+    private static void text(TextView v, String s) {
+        if (!s.contentEquals(v.getText())) v.setText(s);
+    }
+
     void build(LinearLayout body) {
         body.addView(header(), gap(0, 14));
-
-        LinearLayout cards = new LinearLayout(a);
-        LinearLayout time = Ui.card(a, 10);
-        time.setGravity(Gravity.CENTER);
-        time.addView(Ui.icon(a, IconView.CLOCK, 36, Ui.GREEN));
-        daysText = centered("", 22, Ui.TEXT, Ui.W_BOLD);
-        clockText = centered("", 21, Ui.GREEN, Ui.W_BOLD);
-        time.addView(daysText, gap(10, 6));
-        time.addView(clockText, gap(0, 8));
-        time.addView(centered("زمان باقی‌مانده", 11.5f, Ui.MUTED, Ui.W_REGULAR), Ui.wide());
-        cards.addView(time, Screens.margins(new LinearLayout.LayoutParams(0, dp(172), 1), a, 0, 0, 6, 0));
-
-        FrameLayout data = new FrameLayout(a);
-        data.setBackground(Ui.box(a, 22, Ui.CARD, Ui.STROKE, 1));
-        ring = new RingView(a);
-        data.addView(ring, new FrameLayout.LayoutParams(dp(150), dp(150), Gravity.CENTER));
-        LinearLayout inside = new LinearLayout(a);
-        inside.setOrientation(LinearLayout.VERTICAL);
-        inside.setGravity(Gravity.CENTER);
-        gigs = centered("", 19, Ui.TEXT, Ui.W_BOLD);
-        ofTotal = centered("", 9.5f, Ui.MUTED, Ui.W_REGULAR);
-        inside.addView(gigs);
-        inside.addView(ofTotal, gap(5, 0));
-        data.addView(inside, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        percent = Ui.pill(a, "", Ui.GREEN, Ui.CARD_HI, Ui.STROKE);
-        data.addView(percent, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
-        cards.addView(data, Screens.margins(new LinearLayout.LayoutParams(0, dp(172), 1), a, 6, 0, 0, 0));
-        body.addView(cards, Ui.wide());
-
-        LinearLayout renew = new LinearLayout(a);
-        renew.setGravity(Gravity.CENTER_VERTICAL);
-        renew.setPadding(dp(14), dp(8), dp(8), dp(8));
-        renew.setBackground(Ui.box(a, 20, Ui.CARD, Ui.STROKE_SOFT, 1));
-        renew.addView(Ui.icon(a, IconView.WALLET, 20, Ui.CYAN));
-        wallet = Ui.text(a, "", 12.5f, Ui.TEXT);
-        wallet.setPaddingRelative(dp(8), 0, 0, 0);
-        renew.addView(wallet, Ui.rowParams(1));
-        TextView renewButton = Screens.primary(a, "تمدید اشتراک");
-        renewButton.setTextSize(12.5f);
-        renewButton.setMinHeight(dp(36));
-        renewButton.setPadding(dp(16), 0, dp(16), 0);
-        Ui.click(renewButton, () -> actions.open(MainActivity.WALLET));
-        renew.addView(renewButton);
-        body.addView(renew, gap(10, 0));
-
-        news = Ui.text(a, "", 12.5f, Ui.AMBER, Ui.W_MEDIUM);
-        news.setPadding(dp(14), dp(10), dp(14), dp(10));
-        news.setBackground(Ui.box(a, 16, Ui.CARD, 0x66F2B54B, 1));
-        Ui.click(news, () -> actions.open(MainActivity.NEWS));
-        body.addView(news, gap(8, 0));
+        offline = Net.banner(a);
+        body.addView(offline, gap(0, 10));
         warning = centered("", 13, Ui.RED, Ui.W_BOLD);
         warning.setPadding(dp(14), dp(10), dp(14), dp(10));
-        warning.setBackground(Ui.box(a, 16, Ui.CARD, 0x66FF6B6B, 1));
-        body.addView(warning, gap(8, 0));
-
-        halo = new FrameLayout(a);
-        for (int size : new int[]{206, 178}) {
-            View circle = new View(a);
-            circle.setBackground(Ui.oval(a, 0x0A2EE6A0, 0x442EE6A0, 1.5f));
-            halo.addView(circle, new FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER));
-        }
-        button = new LinearLayout(a);
-        button.setOrientation(LinearLayout.VERTICAL);
-        button.setGravity(Gravity.CENTER);
-        FrameLayout emblem = new FrameLayout(a);
-        emblem.addView(Ui.icon(a, IconView.SHIELD, 62, Ui.GREEN));
-        power = Ui.icon(a, IconView.POWER, 26, Ui.GREEN);
-        emblem.addView(power, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
-        button.addView(emblem, new LinearLayout.LayoutParams(dp(62), dp(62)));
-        buttonLabel = centered("", 16, Ui.TEXT, Ui.W_BOLD);
-        button.addView(buttonLabel, gap(8, 0));
-        Ui.click(button, actions::toggle);
-        halo.addView(button, new FrameLayout.LayoutParams(dp(146), dp(146), Gravity.CENTER));
-        body.addView(halo, new LinearLayout.LayoutParams(-1, dp(222)));
-
-        status = Ui.pill(a, "", Ui.TEXT, Ui.CARD_HI, Ui.STROKE);
-        body.addView(status, Ui.wrap());
-        delay = Ui.pill(a, "", Ui.TEXT, Ui.CARD, Ui.STROKE);
-        delay.setMinHeight(dp(32));
-        Ui.click(delay, actions::testDelay);
-        body.addView(delay, Screens.margins(Ui.wrap(), a, 0, 8, 0, 0));
-
+        warning.setBackground(Ui.box(a, 16, Ui.SOFT_RED, 0x55E5484D, 1));
+        body.addView(warning, gap(0, 10));
+        body.addView(announcement(), gap(0, 12));
+        body.addView(usage(), gap(0, 6));
+        connectButton(body);
         servers(body);
     }
 
     private View header() {
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        IconView gear = Ui.icon(a, IconView.GEAR, 26, Ui.TEXT);
-        Ui.click(gear, () -> actions.open(MainActivity.PROFILE));
-        row.addView(gear);
-        FrameLayout bell = new FrameLayout(a);
-        bell.addView(Ui.icon(a, IconView.BELL, 26, Ui.TEXT));
-        bellDot = centered("", 9, Ui.WHITE, Ui.W_BOLD);
-        bellDot.setBackground(Ui.oval(a, Ui.RED, 0, 0));
-        bell.addView(bellDot, new FrameLayout.LayoutParams(dp(15), dp(15), Gravity.TOP | Gravity.RIGHT));
-        Ui.click(bell, () -> actions.open(MainActivity.NEWS));
-        row.addView(bell, Screens.margins(new LinearLayout.LayoutParams(dp(28), dp(28)), a, 10, 0, 0, 0));
-        TextView logo = Ui.text(a, "HVPN", 24, Ui.CYAN, Ui.W_BOLD);
-        Ui.gradientText(logo, Ui.CYAN, Ui.GREEN);
-        row.addView(logo, Screens.margins(Ui.wrap(), a, 14, 0, 0, 0));
+        // HVPN on the left, buttons on the right, as in the design.
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        row.addView(Ui.text(a, "HVPN", 22, Ui.ACCENT, Ui.W_BOLD));
         row.addView(new View(a), Ui.rowParams(1));
 
-        LinearLayout chip = new LinearLayout(a);
-        chip.setGravity(Gravity.CENTER_VERTICAL);
-        chip.setPadding(dp(8), dp(6), dp(10), dp(6));
-        chip.setBackground(Ui.box(a, 14, Ui.CARD, Ui.STROKE, 1));
-        LinearLayout names = new LinearLayout(a);
-        names.setOrientation(LinearLayout.VERTICAL);
-        names.setGravity(Gravity.LEFT);
-        names.addView(Ui.text(a, account.username(), 12.5f, Ui.TEXT, Ui.W_BOLD));
-        badge = Ui.pill(a, "VIP", Ui.INK, Ui.GREEN, Ui.GREEN);
-        badge.setTextSize(9.5f);
-        badge.setPadding(dp(8), dp(1), dp(8), dp(1));
-        names.addView(badge, Screens.margins(Ui.wrap(), a, 0, 4, 0, 0));
-        chip.addView(names);
-        IconView avatar = Ui.icon(a, IconView.PROFILE, 30, Ui.CYAN);
-        chip.addView(avatar, Screens.margins(new LinearLayout.LayoutParams(dp(30), dp(30)), a, 8, 0, 0, 0));
-        Ui.click(chip, () -> actions.open(MainActivity.PROFILE));
-        row.addView(chip);
+        LinearLayout buy = chip(IconView.CART, "خرید / تمدید", Ui.WHITE,
+                Ui.grad(a, 12, Ui.ACCENT, Ui.VIOLET, false));
+        Ui.shadow(a, buy);
+        Ui.click(buy, actions::buy);
+        row.addView(buy, new LinearLayout.LayoutParams(-2, dp(40)));
+        LinearLayout out = chip(IconView.POWER, "خروج", Ui.RED, Ui.box(a, 12, Ui.SOFT_RED, 0x55E5484D, 1));
+        Ui.click(out, actions::logout);
+        row.addView(out, Screens.margins(new LinearLayout.LayoutParams(-2, dp(40)), a, 10, 0, 0, 0));
         return row;
     }
 
-    /** Server list with the automatic/manual switch and the two buttons under it. */
-    void servers(LinearLayout body) {
+    private LinearLayout chip(int icon, String label, int color, GradientDrawable bg) {
+        LinearLayout l = new LinearLayout(a);
+        l.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        l.setGravity(Gravity.CENTER);
+        l.setPadding(dp(14), 0, dp(14), 0);
+        l.setBackground(Ui.rippleOf(bg));
+        l.addView(Ui.icon(a, icon, 18, color));
+        TextView t = Ui.text(a, label, 13, color, Ui.W_BOLD);
+        t.setPaddingRelative(dp(6), 0, 0, 0);
+        l.addView(t);
+        return l;
+    }
+
+    /** Banner of the newest unread announcement, above the usage card. */
+    private View announcement() {
+        news = new LinearLayout(a);
+        news.setGravity(Gravity.CENTER_VERTICAL);
+        news.setPadding(dp(14), dp(14), dp(14), dp(14));
+        news.setBackground(Ui.rippleOf(Ui.grad(a, 20, Ui.VIOLET, Ui.ACCENT, false)));
+        Ui.shadow(a, news);
+        FrameLayout bell = new FrameLayout(a);
+        bell.setBackground(Ui.oval(a, 0x33FFFFFF, 0, 0));
+        bell.addView(Ui.icon(a, IconView.BELL, 22, Ui.WHITE), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        news.addView(bell, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout words = new LinearLayout(a);
+        words.setOrientation(LinearLayout.VERTICAL);
+        newsTitle = Ui.text(a, "", 14, Ui.WHITE, Ui.W_BOLD);
+        newsBody = Ui.text(a, "", 12, 0xE6FFFFFF);
+        newsBody.setMaxLines(3);
+        newsBody.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        newsBody.setLineSpacing(0, 1.25f);
+        words.addView(newsTitle);
+        words.addView(newsBody, gap(6, 0));
+        news.addView(words, Screens.margins(Ui.rowParams(1), a, 12, 0, 0, 0));
+        Ui.click(news, () -> {
+            List<Account.News> unread = account.unreadNews();
+            if (!unread.isEmpty()) actions.readNews(unread.get(0));
+        });
+        return news;
+    }
+
+    private View usage() {
+        LinearLayout card = Ui.card(a, 10);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout gauge = new LinearLayout(a);
+        gauge.setOrientation(LinearLayout.VERTICAL);
+        gauge.setGravity(Gravity.CENTER_HORIZONTAL);
+        FrameLayout arc = new FrameLayout(a);
+        ring = new RingView(a);
+        arc.addView(ring, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout inside = new LinearLayout(a);
+        inside.setOrientation(LinearLayout.VERTICAL);
+        inside.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout value = new LinearLayout(a);
+        value.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        gigs = Ui.text(a, "", 20, Ui.TEXT, Ui.W_BOLD);
+        unit = Ui.text(a, "", 11, Ui.TEXT, Ui.W_BOLD);
+        unit.setPadding(dp(3), 0, 0, 0);
+        value.addView(gigs);
+        value.addView(unit);
+        percent = centered("", 11, Ui.ACCENT, Ui.W_MEDIUM);
+        inside.addView(value, Ui.wrap());
+        inside.addView(percent, Screens.margins(Ui.wrap(), a, 0, 2, 0, 0));
+        arc.addView(inside, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        gauge.addView(arc, new LinearLayout.LayoutParams(dp(132), dp(76)));
+        ofTotal = centered("", 11, Ui.MUTED, Ui.W_REGULAR);
+        gauge.addView(ofTotal, gap(6, 2));
+        card.addView(gauge, Ui.rowParams(1));
+
+        LinearLayout info = new LinearLayout(a);
+        info.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout who = row();
+        who.addView(Ui.icon(a, IconView.PROFILE, 18, Ui.ACCENT));
+        TextView name = Ui.text(a, account.username(), 13, Ui.TEXT, Ui.W_BOLD);
+        name.setSingleLine(true);
+        name.setPaddingRelative(dp(5), 0, dp(5), 0);
+        who.addView(name, Ui.rowParams(1));
+        badge = Ui.pill(a, "VIP", Ui.GREEN, 0x1F14B88A, 0);
+        badge.setTextSize(10);
+        badge.setPadding(dp(7), dp(2), dp(7), dp(2));
+        who.addView(badge);
+        info.addView(who, gap(0, 8));
+        LinearLayout time = row();
+        time.addView(Ui.icon(a, IconView.CLOCK, 20, Ui.ACCENT));
+        LinearLayout lines = new LinearLayout(a);
+        lines.setOrientation(LinearLayout.VERTICAL);
+        timeText = Ui.text(a, "", 11.5f, Ui.TEXT, Ui.W_BOLD);
+        lines.addView(timeText);
+        lines.addView(Ui.text(a, "زمان باقی‌مانده", 10.5f, Ui.MUTED), gap(4, 0));
+        time.addView(lines, Screens.margins(Ui.rowParams(1), a, 7, 0, 0, 0));
+        info.addView(time, Ui.wide());
+        card.addView(info, Screens.margins(new LinearLayout.LayoutParams(0, -2, 1.2f), a, 8, 0, 0, 0));
+        return card;
+    }
+
+    private LinearLayout row() {
+        LinearLayout l = new LinearLayout(a);
+        l.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setPadding(dp(9), dp(8), dp(9), dp(8));
+        l.setBackground(Ui.box(a, 14, 0xFFFAFAFF, Ui.STROKE, 1));
+        return l;
+    }
+
+    private void connectButton(LinearLayout body) {
+        halo = new FrameLayout(a);
+        halo.addView(new View(a), new FrameLayout.LayoutParams(dp(204), dp(204), Gravity.CENTER));
+        halo.addView(new View(a), new FrameLayout.LayoutParams(dp(176), dp(176), Gravity.CENTER));
+        button = centered("", 19, Ui.WHITE, Ui.W_BOLD);
+        Ui.click(button, actions::toggle);
+        halo.addView(button, new FrameLayout.LayoutParams(dp(140), dp(140), Gravity.CENTER));
+        body.addView(halo, new LinearLayout.LayoutParams(-1, dp(220)));
+
+        LinearLayout state = new LinearLayout(a);
+        state.setGravity(Gravity.CENTER);
+        dot = new View(a);
+        state.addView(dot, new LinearLayout.LayoutParams(dp(12), dp(12)));
+        status = centered("", 15, Ui.TEXT, Ui.W_BOLD);
+        status.setPaddingRelative(dp(8), 0, 0, 0);
+        state.addView(status);
+        body.addView(state, gap(0, 0));
+
+        delayRow = new LinearLayout(a);
+        delayRow.setGravity(Gravity.CENTER);
+        delayRow.setPadding(0, dp(8), 0, dp(4));
+        delayRow.addView(Ui.icon(a, IconView.SIGNAL, 16, Ui.GREEN));
+        delay = Ui.text(a, "", 13, Ui.MUTED);
+        delay.setPaddingRelative(dp(6), 0, 0, 0);
+        delayRow.addView(delay);
+        Ui.click(delayRow, actions::testDelay);
+        body.addView(delayRow, Ui.wide());
+    }
+
+    private View divider() {
+        View v = new View(a);
+        v.setBackgroundColor(Ui.STROKE);
+        return v;
+    }
+
+    private void servers(LinearLayout body) {
+        body.addView(divider(), Screens.margins(new LinearLayout.LayoutParams(-1, dp(1)), a, 0, 12, 0, 12));
         LinearLayout title = new LinearLayout(a);
         title.setGravity(Gravity.CENTER_VERTICAL);
-        title.addView(Ui.text(a, "انتخاب سرور", 15, Ui.TEXT, Ui.W_BOLD));
-        title.addView(new View(a), Ui.rowParams(1));
-        mode = Ui.text(a, "", 12, Ui.MUTED, Ui.W_MEDIUM);
+        title.addView(Ui.text(a, "انتخاب سرور", 14, Ui.TEXT, Ui.W_BOLD), Ui.rowParams(1));
+        mode = Ui.pill(a, "", Ui.TEXT, Ui.SOFT, Ui.STROKE);
+        Ui.click(mode, () -> actions.auto(account.pinned() != -1));
         title.addView(mode);
-        autoSwitch = new Switch(a);
-        autoSwitch.setOnCheckedChangeListener((v, on) -> { if (!filling) actions.auto(on); });
-        title.addView(autoSwitch, Screens.margins(Ui.wrap(), a, 8, 0, 0, 0));
-        body.addView(title, gap(16, 8));
+        body.addView(title, gap(0, 10));
 
         list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
         body.addView(list, Ui.wide());
 
-        LinearLayout buttons = new LinearLayout(a);
-        buttons.addView(Screens.ghost(a, IconView.EXIT, "خروج از حساب", Ui.TEXT, actions::logout),
-                Screens.margins(Ui.rowParams(1), a, 0, 0, 5, 0));
-        buttons.addView(Screens.ghost(a, IconView.REFRESH, "تست دوباره سرورها", Ui.TEXT, actions::testServers),
-                Screens.margins(Ui.rowParams(1), a, 5, 0, 0, 0));
-        body.addView(buttons, gap(8, 4));
+        LinearLayout test = Screens.ghost(a, IconView.REFRESH, "تست دوباره سرورها", Ui.TEXT, actions::testServers);
+        body.addView(test, gap(6, 4));
     }
 
-    /** Numbers that change every second. Does nothing on the servers tab. */
+    void online(boolean up) {
+        if (offline != null) offline.setVisibility(up ? View.GONE : View.VISIBLE);
+    }
+
+    /** Numbers that change every second. */
     void updateAccount() {
         if (ring == null) return;
         long quota = account.quota(), left = account.remaining(), seconds = account.secondsLeft();
         String blocked = account.blocked();
         float share = quota > 0 ? (float) ((double) left / quota) : 0;
         ring.setProgress(share);
-        gigs.setText(Ui.size(left));
-        ofTotal.setText("باقی‌مانده از " + Ui.sizeShort(quota));
-        percent.setText("٪" + Ui.fa(String.format(java.util.Locale.US, "%.1f", share * 100)));
-        daysText.setText(Ui.num(seconds < 0 ? account.days() : seconds / 86400) + " روز");
-        clockText.setText(seconds < 0 ? "آمادهٔ شروع" : Ui.clock(seconds % 86400));
-        wallet.setText("کیف پول: " + Ui.money(account.wallet()) + " تومان");
-        badge.setText(blocked == null ? "VIP" : "غیرفعال");
+        boolean big = left >= 1073741824L;
+        text(gigs, String.format(java.util.Locale.US, "%.2f", left / (big ? 1073741824.0 : 1048576.0)));
+        text(unit, big ? "GB" : "MB");
+        text(percent, String.format(java.util.Locale.US, "%.1f%%", share * 100));
+        text(ofTotal, "باقیمانده از " + Ui.sizeShort(quota));
+        text(timeText, seconds < 0 ? Ui.num(account.days()) + " روز · آمادهٔ شروع"
+                : Ui.num(seconds / 86400) + " روز و " + Ui.clock(seconds % 86400));
+        text(badge, blocked == null ? "VIP" : "غیرفعال");
+        badge.setTextColor(blocked == null ? Ui.GREEN : Ui.RED);
         warning.setVisibility(blocked == null && account.online() ? View.GONE : View.VISIBLE);
-        warning.setText(blocked != null ? blocked : "ارتباط با سایت قطع است");
-        int unread = account.unreadNews().size();
-        bellDot.setVisibility(unread > 0 ? View.VISIBLE : View.GONE);
-        bellDot.setText(Ui.num(Math.min(unread, 9)));
-        news.setVisibility(unread > 0 ? View.VISIBLE : View.GONE);
-        if (unread > 0) news.setText("اطلاعیه: " + account.unreadNews().get(0).title);
+        text(warning, blocked != null ? blocked : "ارتباط با سایت برقرار نیست");
+        // The red strip for no internet already says enough.
+        if (blocked == null && offline.getVisibility() == View.VISIBLE) warning.setVisibility(View.GONE);
+        for (Account.Server s : account.servers()) {
+            TextView note = limitNotes.get(s.id);
+            if (note != null) {
+                text(note, limitText(s));
+                note.setTextColor(s.full() ? Ui.RED : Ui.AMBER);
+            }
+        }
+        List<Account.News> unread = account.unreadNews();
+        news.setVisibility(unread.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!unread.isEmpty()) {
+            text(newsTitle, unread.get(0).title);
+            text(newsBody, unread.get(0).body);
+        }
     }
 
     void updateState() {
         if (ring == null) return;
         HvpnService.State s = HvpnService.state;
         boolean on = s == HvpnService.State.ON, busy = s == HvpnService.State.CONNECTING;
-        int color = on ? Ui.GREEN : busy ? Ui.AMBER : Ui.MUTED;
-        button.setBackground(Ui.rippleOf(Ui.oval(a, on ? 0xE0183C38 : Ui.CARD_HI, color, 3)));
-        for (int i = 0; i < 2; i++) halo.getChildAt(i).setAlpha(on ? 1f : 0.35f);
-        power.setTint(color);
-        buttonLabel.setText(on ? "قطع اتصال" : busy ? "لغو" : "اتصال");
+        int ringColor = on ? Ui.GREEN : busy ? Ui.AMBER : Ui.ACCENT;
+        halo.getChildAt(0).setBackground(Ui.oval(a, ringColor & 0x0FFFFFFF, ringColor & 0x55FFFFFF, 1.5f));
+        halo.getChildAt(1).setBackground(Ui.oval(a, Ui.WHITE, ringColor, 4));
+        GradientDrawable fill = Ui.grad(a, 0, on ? Ui.MINT : busy ? 0xFFF5B342 : Ui.VIOLET,
+                on ? Ui.TEAL : busy ? Ui.AMBER : Ui.ACCENT, true);
+        fill.setShape(GradientDrawable.OVAL);
+        button.setBackground(Ui.rippleOf(fill));
+        button.setText(on ? "قطع اتصال" : busy ? "لغو" : "اتصال");
         String error = HvpnService.error;
-        status.setText(on ? "● متصل به سرور ایمن" : busy ? "● در حال اتصال…"
-                : error != null ? error : "● قطع");
-        status.setTextColor(on ? Ui.GREEN : busy ? Ui.AMBER : error != null ? Ui.RED : Ui.MUTED);
+        status.setText(on ? "متصل شد" : busy ? "در حال اتصال…" : error != null ? error : "قطع");
+        int color = on ? Ui.GREEN : busy ? Ui.AMBER : error != null ? Ui.RED : Ui.MUTED;
+        status.setTextColor(color);
+        dot.setBackground(Ui.oval(a, color, color & 0x44FFFFFF, 2));
         long ms = HvpnService.delayMs;
-        delay.setVisibility(on ? View.VISIBLE : View.GONE);
+        delayRow.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
         delay.setText(ms == HvpnService.TESTING ? "در حال تست Real Delay…"
                 : ms > 0 ? "\u2066Real Delay: " + ms + " ms\u2069" : "سرور پاسخ نداد؛ برای تست دوباره بزنید");
-        delay.setTextColor(ms == HvpnService.FAILED ? Ui.RED : Ui.TEXT);
     }
 
     void updateServers() {
         if (list == null) return;
         boolean auto = account.pinned() == -1;
-        filling = true;
-        autoSwitch.setChecked(auto);
-        filling = false;
-        mode.setText(auto ? "اتصال خودکار" : "انتخاب دستی");
+        mode.setText(auto ? "خودکار" : "دستی");
+        mode.setTextColor(auto ? Ui.ACCENT : Ui.MUTED);
         list.removeAllViews();
-        if (account.servers().isEmpty()) {
+        limitNotes.clear();
+        List<Account.Server> servers = account.servers();
+        if (servers.isEmpty()) {
             list.addView(centered("سروری برای نمایش وجود ندارد", 13, Ui.MUTED, Ui.W_REGULAR), gap(8, 8));
             return;
         }
         Map<Integer, Long> delays = prober.delays();
-        for (Account.Server s : account.servers()) {
-            boolean active = s.id == HvpnService.currentServer, pinned = s.id == account.pinned();
+        for (Account.Server s : servers) {
+            boolean full = s.full();
+            boolean selected = !full && (HvpnService.currentServer == -1
+                    ? s.id == account.pinned() : s.id == HvpnService.currentServer);
             LinearLayout row = new LinearLayout(a);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(64));
-            row.setPadding(dp(14), dp(8), dp(14), dp(8));
-            row.setBackground(Ui.rippleOf(Ui.box(a, 16, Ui.CARD,
-                    active ? Ui.GREEN : pinned ? Ui.CYAN : Ui.STROKE_SOFT, active || pinned ? 1.5f : 1)));
-            row.addView(new FlagView(a, s.name), new LinearLayout.LayoutParams(dp(34), dp(34)));
+            row.setMinimumHeight(dp(60));
+            row.setPadding(dp(14), dp(10), dp(14), dp(10));
+            row.setBackground(Ui.rippleOf(Ui.box(a, 16, selected ? 0xFFF0FCFA : Ui.CARD,
+                    selected ? Ui.TEAL : Ui.STROKE, selected ? 1.5f : 1)));
+            row.addView(new FlagView(a, s.name), new LinearLayout.LayoutParams(dp(30), dp(30)));
             LinearLayout names = new LinearLayout(a);
             names.setOrientation(LinearLayout.VERTICAL);
             names.addView(Ui.text(a, s.name, 14, Ui.TEXT, Ui.W_BOLD));
-            if (active || pinned) names.addView(Ui.text(a, active ? "سرور فعال" : "انتخاب شما", 11,
-                    active ? Ui.GREEN : Ui.CYAN), Screens.margins(Ui.wrap(), a, 0, 5, 0, 0));
-            row.addView(names, Screens.margins(Ui.rowParams(1), a, 12, 0, 8, 0));
+            if (s.limit > 0 || full) {
+                TextView note = Ui.text(a, limitText(s), 11, full ? Ui.RED : Ui.AMBER);
+                limitNotes.put(s.id, note);
+                names.addView(note, Screens.margins(Ui.wrap(), a, 0, 5, 0, 0));
+            }
+            row.addView(names, Screens.margins(Ui.rowParams(1), a, 10, 0, 8, 0));
             Long ms = delays.get(s.id);
-            boolean ok = ms != null && ms > 0;
-            row.addView(Ui.text(a, ms == null ? "…" : ok ? "\u2066" + ms + " ms\u2069" : "ناموفق", 12.5f,
-                    ok ? Ui.GREEN : Ui.MUTED));
-            row.addView(Ui.icon(a, IconView.SIGNAL, 18, ok ? Ui.GREEN : Ui.DIM),
-                    Screens.margins(new LinearLayout.LayoutParams(dp(18), dp(18)), a, 8, 0, 0, 0));
-            Ui.click(row, () -> actions.select(s.id));
+            boolean ok = !full && ms != null && ms > 0;
+            row.addView(Ui.text(a, full ? "—" : ms == null ? "…" : ok ? "\u2066" + ms + " ms\u2069" : "ناموفق",
+                    12.5f, ok ? Ui.GREEN : Ui.MUTED, Ui.W_MEDIUM));
+            row.addView(Ui.icon(a, IconView.SIGNAL, 16, ok ? Ui.GREEN : Ui.DIM),
+                    Screens.margins(new LinearLayout.LayoutParams(dp(16), dp(16)), a, 8, 0, 0, 0));
+            Ui.click(row, () -> {
+                if (full) Screens.toast(a, "محدودیت مصرف این سرور تمام شده است");
+                else actions.select(s.id);
+            });
             list.addView(row, gap(0, 8));
         }
+    }
+
+    private static String limitText(Account.Server s) {
+        return s.full() ? "محدودیت مصرف این سرور تمام شده است"
+                : "محدودیت مصرف " + Ui.sizeShort(s.limit) + " · مانده " + Ui.size(s.left);
     }
 }

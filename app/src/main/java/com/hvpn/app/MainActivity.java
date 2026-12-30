@@ -11,21 +11,18 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
 public final class MainActivity extends Activity {
-    static final int HOME = 0, REPORTS = 1, SERVERS = 2, PROFILE = 3, NEWS = 4, WALLET = 5;
     private static final int REQ_VPN = 1;
 
     private Account account;
     private Prober prober;
     private AuthScreen auth;
-    private Pages pages;
+    private Shop shop;
     private Home home;
-    private Runnable pageRefresh;
-    private int tab = HOME, shownNews;
+    private Net net;
     private boolean showingLogin;
     private String testedIds = "";
 
@@ -39,11 +36,12 @@ public final class MainActivity extends Activity {
 
     private final Home.Actions actions = new Home.Actions() {
         @Override public void toggle() { MainActivity.this.toggle(); }
-        @Override public void open(int t) { MainActivity.this.open(t); }
+        @Override public void buy() { shop.buy(); }
+        @Override public void readNews(Account.News n) { showNews(n); }
         @Override public void testDelay() {
             if (HvpnService.state == HvpnService.State.ON) send(HvpnService.ACTION_TEST);
         }
-        @Override public void testServers() { prober.test(account.servers(), null); }
+        @Override public void testServers() { prober.test(account.usableServers(), null); }
         @Override public void select(int id) { pin(id); }
         @Override public void auto(boolean on) {
             if (on) {
@@ -52,7 +50,7 @@ public final class MainActivity extends Activity {
             }
             // Manual mode starts with the server in use, or the first one.
             int id = HvpnService.currentServer;
-            if (id == -1 && !account.servers().isEmpty()) id = account.servers().get(0).id;
+            if (id == -1 && !account.usableServers().isEmpty()) id = account.usableServers().get(0).id;
             pin(id);
         }
         @Override public void logout() { MainActivity.this.logout(); }
@@ -62,95 +60,61 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         account = Account.get(this);
         prober = Prober.get(this);
-        auth = new AuthScreen(this, account);
-        pages = new Pages(this, account);
-        if (b != null) tab = b.getInt("tab", HOME);
-        if (account.signedIn()) open(tab);
+        shop = new Shop(this);
+        auth = new AuthScreen(this, account, shop);
+        net = new Net(this);
+        if (account.signedIn()) open();
         else showLogin();
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
     }
 
-    @Override protected void onSaveInstanceState(Bundle b) {
-        super.onSaveInstanceState(b);
-        b.putInt("tab", tab);
-    }
-
     private void showLogin() {
         showingLogin = true;
-        tab = HOME;
         testedIds = "";
         auth.login();
     }
 
-    /** Builds one of the signed-in screens with the bottom bar. */
-    private void open(int next) {
+    /** The single signed-in screen. */
+    private void open() {
         showingLogin = false;
-        tab = next;
         home = new Home(this, account, prober, actions);
-        pageRefresh = null;
-
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setGravity(Gravity.CENTER_HORIZONTAL);
-        body.setPadding(dp(16), dp(16), dp(16), dp(16));
-        if (next == HOME) home.build(body);
-        else if (next == SERVERS) home.servers(body);
-        else if (next == WALLET) pageRefresh = pages.wallet(body);
-        else if (next == REPORTS) pageRefresh = pages.reports(body);
-        else if (next == NEWS) pageRefresh = pages.news(body);
-        else pageRefresh = pages.profile(body, () -> open(WALLET), () -> open(REPORTS),
-                () -> open(NEWS), this::logout);
-
+        body.setPadding(dp(18), dp(14), dp(18), dp(14));
+        home.build(body);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(body);
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        column.addView(navigation(), new LinearLayout.LayoutParams(-1, dp(64)));
-        Screens.show(this, column);
+        Screens.show(this, scroll);
+        home.online(net.up());
         refresh();
-    }
-
-    private LinearLayout navigation() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setBackgroundColor(Ui.NAV);
-        int[][] items = {{HOME, IconView.HOME}, {REPORTS, IconView.CHART},
-                {SERVERS, IconView.SERVERS}, {PROFILE, IconView.PROFILE}};
-        for (int[] item : items) {
-            boolean selected = item[0] == tab;
-            FrameLayout cell = new FrameLayout(this);
-            cell.addView(Ui.icon(this, item[1], 26, selected ? Ui.WHITE : Ui.DIM),
-                    new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
-            if (selected) {
-                android.view.View mark = new android.view.View(this);
-                mark.setBackgroundColor(Ui.CYAN);
-                cell.addView(mark, new FrameLayout.LayoutParams(dp(44), dp(2), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
-            }
-            Ui.click(cell, () -> open(item[0]));
-            bar.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
-        }
-        return bar;
     }
 
     private void refresh() {
         home.updateAccount();
         home.updateState();
         home.updateServers();
-        if (pageRefresh != null) pageRefresh.run();
     }
 
-    @Override public void onBackPressed() {
-        if (showingLogin) {
-            if (!auth.back()) super.onBackPressed();
-        } else if (tab != HOME) {
-            open(HOME);
-        } else {
-            super.onBackPressed();
+    /** Losing or regaining the internet is announced at once. */
+    private void onNetwork() {
+        boolean up = net.up();
+        if (showingLogin) auth.online(up);
+        else {
+            home.online(up);
+            home.updateAccount();
+        }
+        if (up != wasOnline) {
+            wasOnline = up;
+            Screens.toast(this, up ? "اینترنت وصل شد" : Net.MESSAGE);
+            if (up && account.signedIn()) account.refresh(false);
         }
     }
+
+    private boolean wasOnline = true;
 
     @Override protected void onStart() {
         super.onStart();
@@ -163,15 +127,14 @@ public final class MainActivity extends Activity {
         account.screenListener = this::onAccount;
         account.hold();
         onAccount();
+        net.watch(this::onNetwork);
+        onNetwork();
         // Test right away when the app is opened.
-        if (account.signedIn()) prober.test(account.servers(), null);
-        // Back from the payment gateway: confirm it and update the wallet.
-        if (pages.awaitingPayment && account.signedIn()) {
-            pages.awaitingPayment = false;
-            account.reports(error -> {
-                if (error != null) Screens.toast(this, error);
-                account.refresh();
-            });
+        if (account.signedIn()) prober.test(account.usableServers(), null);
+        // Back from the shop: confirm any payment.
+        if (shop.awaitingPayment) {
+            shop.awaitingPayment = false;
+            if (account.signedIn()) account.refresh(true);
         }
         clock.post(tick);
     }
@@ -180,6 +143,7 @@ public final class MainActivity extends Activity {
         HvpnService.listener = null;
         prober.listener = null;
         account.screenListener = null;
+        net.stop();
         account.release();
         clock.removeCallbacks(tick);
         super.onStop();
@@ -190,25 +154,30 @@ public final class MainActivity extends Activity {
             if (!showingLogin) showLogin();
             return;
         }
-        if (showingLogin) open(HOME);
+        if (showingLogin) open();
         // New or changed servers are tested as soon as they arrive.
         StringBuilder ids = new StringBuilder();
-        for (Account.Server s : account.servers()) ids.append(s.id).append(':').append(s.config.hashCode()).append(',');
+        for (Account.Server s : account.usableServers()) ids.append(s.id).append(':').append(s.config.hashCode()).append(',');
         if (!ids.toString().equals(testedIds) && !prober.running()) {
             testedIds = ids.toString();
-            prober.test(account.servers(), null);
+            prober.test(account.usableServers(), null);
         }
         refresh();
         popupNews();
     }
 
-    /** A new announcement is shown once as soon as it arrives. */
+    /** A new announcement is also shown once in a window as soon as it arrives. */
     private void popupNews() {
         java.util.List<Account.News> unread = account.unreadNews();
         if (unread.isEmpty() || unread.get(0).id <= shownNews || isFinishing()) return;
-        Account.News n = unread.get(0);
-        shownNews = n.id;
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        shownNews = unread.get(0).id;
+        showNews(unread.get(0));
+    }
+
+    private int shownNews;
+
+    private void showNews(Account.News n) {
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setTitle(n.title).setMessage(n.body)
                 .setPositiveButton("متوجه شدم", (d, w) -> {
                     account.markNewsSeen();
@@ -239,8 +208,9 @@ public final class MainActivity extends Activity {
             return;
         }
         String blocked = account.blocked();
-        if (blocked != null || account.servers().isEmpty()) {
-            Screens.toast(this, blocked != null ? blocked : "هنوز سروری دریافت نشده است");
+        if (blocked != null || account.usableServers().isEmpty()) {
+            Screens.toast(this, blocked != null ? blocked : account.servers().isEmpty() ? "هنوز سروری دریافت نشده است"
+                    : "محدودیت مصرف سرورهای شما تمام شده است");
             return;
         }
         Intent permission = VpnService.prepare(this);

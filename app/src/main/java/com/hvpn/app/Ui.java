@@ -18,10 +18,10 @@ import java.util.Locale;
 
 /** Shared look: palette, fonts, rounded glass boxes, pills and Persian number formatting. */
 final class Ui {
-    static final int CYAN = 0xFF2BD9EA, GREEN = 0xFF2EE6A0, TEXT = 0xFFEAF6FA, MUTED = 0xFF91AAB6,
-            DIM = 0xFF5B7683, AMBER = 0xFFF2B54B, RED = 0xFFFF6B6B, WHITE = 0xFFFFFFFF,
-            CARD = 0xC9101F2B, CARD_HI = 0xE0142634, FIELD = 0xB30C1922, STROKE = 0x33FFFFFF,
-            STROKE_SOFT = 0x1FFFFFFF, INK = 0xFF06121A, NAV = 0xE60B1821;
+    static final int ACCENT = 0xFF5B4BF5, VIOLET = 0xFF8B3DFF, GREEN = 0xFF14B88A, MINT = 0xFF2EDC9A,
+            TEAL = 0xFF1FC8C8, TEXT = 0xFF1B1F4B, MUTED = 0xFF7A7F9F, DIM = 0xFFB4B8CF, AMBER = 0xFFD98A12,
+            RED = 0xFFE5484D, WHITE = 0xFFFFFFFF, CARD = 0xFFFFFFFF, STROKE = 0xFFE7E8F4,
+            SOFT = 0xFFF0EFFE, SOFT_RED = 0xFFFDECEE;
     static final int W_REGULAR = 0, W_MEDIUM = 1, W_BOLD = 2;
 
     private Ui() {}
@@ -92,20 +92,29 @@ final class Ui {
     }
 
     static Drawable press(Drawable d) {
-        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), d, null);
+        return new RippleDrawable(ColorStateList.valueOf(0x225B4BF5), d, null);
     }
 
     static GradientDrawable pressBox(Context c, int radiusDp, int fill, int strokeColor, float strokeDp) {
         return box(c, radiusDp, fill, strokeColor, strokeDp);
     }
 
-    /** Glass card with padding. */
+    /** White card with a soft shadow. */
     static LinearLayout card(Context c, int padDp) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(dp(c, padDp), dp(c, padDp), dp(c, padDp), dp(c, padDp));
-        l.setBackground(box(c, 22, CARD, STROKE, 1));
+        l.setBackground(box(c, 22, CARD, 0, 0));
+        shadow(c, l);
         return l;
+    }
+
+    static void shadow(Context c, View v) {
+        v.setElevation(dp(c, 5));
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            v.setOutlineAmbientShadowColor(0x665B4BF5);
+            v.setOutlineSpotShadowColor(0x665B4BF5);
+        }
     }
 
     /** Small translucent pill. */
@@ -208,11 +217,11 @@ final class Ui {
     }
 
     static void ripple(View v, Drawable idle) {
-        v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), idle, null));
+        v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x225B4BF5), idle, null));
     }
 
     static Drawable rippleOf(Drawable idle) {
-        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), idle, null);
+        return new RippleDrawable(ColorStateList.valueOf(0x225B4BF5), idle, null);
     }
 
     static IconView icon(Context c, int kind, int sizeDp, int color) {

@@ -26,9 +26,9 @@ final class Ledger {
         sessions = o;
     }
 
-    synchronized void add(String id, long up, long down) throws JSONException {
+    synchronized void add(String id, int server, long up, long down) throws JSONException {
         JSONArray a = sessions.optJSONArray(id);
-        if (a == null) sessions.put(id, a = new JSONArray().put(0L).put(0L).put(0L).put(0L));
+        if (a == null) sessions.put(id, a = new JSONArray().put(0L).put(0L).put(0L).put(0L).put(server));
         a.put(0, a.getLong(0) + up).put(1, a.getLong(1) + down);
     }
 
@@ -42,13 +42,23 @@ final class Ledger {
         return n;
     }
 
+    /** The same for one server. */
+    synchronized long pending(int server) {
+        long n = 0;
+        for (Iterator<String> it = sessions.keys(); it.hasNext(); ) {
+            JSONArray a = sessions.optJSONArray(it.next());
+            if (a.optInt(4) == server) n += a.optLong(0) - a.optLong(2) + a.optLong(1) - a.optLong(3);
+        }
+        return n;
+    }
+
     synchronized JSONArray report() throws JSONException {
         JSONArray out = new JSONArray();
         for (Iterator<String> it = sessions.keys(); it.hasNext() && out.length() < 100; ) {
             String id = it.next();
             JSONArray a = sessions.getJSONArray(id);
             if (a.getLong(0) > a.getLong(2) || a.getLong(1) > a.getLong(3))
-                out.put(new JSONObject().put("s", id).put("up", a.getLong(0)).put("down", a.getLong(1)));
+                out.put(new JSONObject().put("s", id).put("up", a.getLong(0)).put("down", a.getLong(1)).put("srv", a.optInt(4)));
         }
         return out;
     }

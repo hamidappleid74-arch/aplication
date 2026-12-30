@@ -8,40 +8,37 @@ import android.graphics.Path;
 import android.graphics.Shader;
 import android.view.View;
 
-/** Shield with an H and two orbit rings. */
+/** Purple shield with HVPN across it. */
 final class LogoView extends View {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
 
     LogoView(Context c) { super(c); }
 
+    private void shield(float cx, float cy, float u) {
+        path.reset();
+        path.moveTo(cx, cy - 46 * u);
+        path.quadTo(cx + 18 * u, cy - 34 * u, cx + 38 * u, cy - 32 * u);
+        path.lineTo(cx + 37 * u, cy - 2 * u);
+        path.quadTo(cx + 34 * u, cy + 30 * u, cx, cy + 46 * u);
+        path.quadTo(cx - 34 * u, cy + 30 * u, cx - 37 * u, cy - 2 * u);
+        path.lineTo(cx - 38 * u, cy - 32 * u);
+        path.quadTo(cx - 18 * u, cy - 34 * u, cx, cy - 46 * u);
+        path.close();
+    }
+
     @Override protected void onDraw(Canvas cv) {
         float u = Math.min(getWidth(), getHeight()) / 100f, cx = getWidth() / 2f, cy = getHeight() / 2f;
-        p.setShader(new LinearGradient(cx - 45 * u, cy - 45 * u, cx + 45 * u, cy + 45 * u,
-                Ui.GREEN, Ui.CYAN, Shader.TileMode.CLAMP));
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeCap(Paint.Cap.ROUND);
-        p.setStrokeJoin(Paint.Join.ROUND);
-        p.setStrokeWidth(3.5f * u);
-        path.reset();
-        path.moveTo(cx, cy - 42 * u);
-        path.lineTo(cx + 29 * u, cy - 30 * u);
-        path.lineTo(cx + 29 * u, cy - 2 * u);
-        path.quadTo(cx + 27 * u, cy + 28 * u, cx, cy + 43 * u);
-        path.quadTo(cx - 27 * u, cy + 28 * u, cx - 29 * u, cy - 2 * u);
-        path.lineTo(cx - 29 * u, cy - 30 * u);
-        path.close();
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new LinearGradient(cx - 40 * u, cy - 45 * u, cx + 40 * u, cy + 45 * u,
+                Ui.VIOLET, Ui.ACCENT, Shader.TileMode.CLAMP));
+        shield(cx, cy, u);
         cv.drawPath(path, p);
-        p.setStrokeWidth(2f * u);
-        for (int angle = -24; angle <= 24; angle += 48) {
-            cv.save();
-            cv.rotate(angle, cx, cy);
-            cv.drawOval(cx - 48 * u, cy - 15 * u, cx + 48 * u, cy + 15 * u, p);
-            cv.restore();
-        }
-        p.setStrokeWidth(6f * u);
-        cv.drawLine(cx - 12 * u, cy - 18 * u, cx - 12 * u, cy + 18 * u, p);
-        cv.drawLine(cx + 12 * u, cy - 18 * u, cx + 12 * u, cy + 18 * u, p);
-        cv.drawLine(cx - 12 * u, cy, cx + 12 * u, cy, p);
+        p.setShader(null);
+        p.setColor(Ui.WHITE);
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTypeface(Ui.type(getContext(), Ui.W_BOLD));
+        p.setTextSize(23 * u);
+        cv.drawText("HVPN", cx, cy + 6 * u, p);
     }
 }
