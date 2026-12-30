@@ -1,10 +1,11 @@
 <resources>
-    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorAccent">@color/accent</item>
     </style>
-    <color name="bg">#FF081219</color>
-    <color name="accent">#FF2EE6A0</color>
+    <color name="bg">#FFF8F8FE</color>
+    <color name="accent">#FF5B4BF5</color>
 </resources>
