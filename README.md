@@ -48,3 +48,21 @@
 هستهٔ استفاده‌شده: AndroidLibXrayLite و Xray-core، با مجوزهای مخصوص خودشان.
 
 </div>
+
+<div dir="rtl">
+
+## مرجع، پنل و انتشار (نسخهٔ ۲٫۱)
+- در `config.php` مقدار `panel_url`، `panel_token` و `panel_inbounds` را بنویسید (3x-ui نسخهٔ ۳ به بعد). کد اتصال در `xui.php` است.
+- مرجع: `vless://{UUID}@host:port?...#سرور ۱ (فنلاند)`
+- Cron: `* * * * * php /path/hvpn-api/cron.php`
+
+### امضا و بیلد
+۱. یک‌بار کلید بسازید: `keytool -genkeypair -v -keystore hvpn.jks -alias hvpn -keyalg RSA -keysize 2048 -validity 10000`
+۲. تبدیل به متن: لینوکس `base64 -w0 hvpn.jks`، ویندوز `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\hvpn.jks"))`
+۳. در GitHub: Settings → Secrets and variables → Actions، دو مقدار `KEYSTORE_B64` و `STORE_PASSWORD` را اضافه کنید.
+۴. در تب Actions خروجی `hvpn-apk` را دانلود کنید (برای بیشتر گوشی‌ها `arm64-v8a`).
+
+فایل `hvpn.jks` و رمزش را پشتیبان بگیرید؛ بدون آن نمی‌توانید آپدیت منتشر کنید.
+نسخهٔ debug قبلی باید یک‌بار حذف شود.
+
+</div>

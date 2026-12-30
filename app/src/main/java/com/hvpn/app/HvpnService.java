@@ -109,11 +109,11 @@ public final class HvpnService extends VpnService {
         // A new server choice while connected switches without dropping the tunnel.
         if (state == State.ON) {
             reconsider();
-            return START_NOT_STICKY;
+            return START_STICKY;
         }
         // Explicit connect, or a start by Android's always-on VPN.
         connect();
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     private void connect() {

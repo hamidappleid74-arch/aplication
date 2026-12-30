@@ -92,8 +92,7 @@ final class AuthScreen {
     void login() {
         LinearLayout root = page();
         heading(root, "به HVPN خوش آمدید", "برای اتصال، وارد حساب خود شوید");
-        EditText name = field(root, IconView.PROFILE, "نام کاربری", InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, false);
+        EditText name = field(root, IconView.PROFILE, "شماره موبایل", InputType.TYPE_CLASS_PHONE, false);
         EditText pass = field(root, IconView.LOCK, "رمز عبور",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, true);
         TextView forgot = Ui.text(a, "رمز عبور را فراموش کرده‌اید؟", 12.5f, Ui.TEXT);
