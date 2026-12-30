@@ -81,7 +81,7 @@ final class Home {
         // HVPN on the left, buttons on the right, as in the design.
         row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         row.addView(Ui.text(a, "HVPN", 22, Ui.ACCENT, Ui.W_BOLD));
-        row.addView(new View(a), Ui.rowParams(1));
+        row.addView(new View(a), new LinearLayout.LayoutParams(0, 0, 1)); // ارتفاع صفر تا سربرگ کل صفحه را نگیرد
 
         LinearLayout buy = chip(IconView.CART, "خرید / تمدید", Ui.WHITE,
                 Ui.grad(a, 12, Ui.ACCENT, Ui.VIOLET, false));
