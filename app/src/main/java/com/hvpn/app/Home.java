@@ -90,7 +90,9 @@ final class Home {
         row.addView(buy, new LinearLayout.LayoutParams(-2, dp(40)));
         LinearLayout out = chip(IconView.POWER, "خروج", Ui.RED, Ui.box(a, 12, Ui.SOFT_RED, 0x55E5484D, 1));
         Ui.click(out, actions::logout);
-        row.addView(out, Screens.margins(new LinearLayout.LayoutParams(-2, dp(40)), a, 10, 0, 0, 0));
+        LinearLayout.LayoutParams outParams = new LinearLayout.LayoutParams(-2, dp(40));
+        outParams.leftMargin = dp(12);
+        row.addView(out, outParams);
         return row;
     }
 
@@ -129,8 +131,8 @@ final class Home {
         words.addView(newsBody, gap(6, 0));
         news.addView(words, Screens.margins(Ui.rowParams(1), a, 12, 0, 0, 0));
         Ui.click(news, () -> {
-            List<Account.News> unread = account.unreadNews();
-            if (!unread.isEmpty()) actions.readNews(unread.get(0));
+            List<Account.News> all = account.news();
+            if (!all.isEmpty()) actions.readNews(all.get(all.size() - 1));
         });
         return news;
     }
@@ -162,7 +164,7 @@ final class Home {
         inside.addView(percent, Screens.margins(Ui.wrap(), a, 0, 2, 0, 0));
         arc.addView(inside, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         gauge.addView(arc, new LinearLayout.LayoutParams(dp(132), dp(76)));
-        ofTotal = centered("", 11, Ui.MUTED, Ui.W_REGULAR);
+        ofTotal = centered("", 14, Ui.TEXT, Ui.W_MEDIUM);
         gauge.addView(ofTotal, gap(6, 2));
         card.addView(gauge, Ui.rowParams(1));
 
@@ -185,7 +187,7 @@ final class Home {
         lines.setOrientation(LinearLayout.VERTICAL);
         timeText = Ui.text(a, "", 11.5f, Ui.TEXT, Ui.W_BOLD);
         lines.addView(timeText);
-        lines.addView(Ui.text(a, "زمان باقی‌مانده", 10.5f, Ui.MUTED), gap(4, 0));
+        lines.addView(Ui.text(a, "زمان باقی‌مانده", 13, Ui.MUTED), gap(4, 0));
         time.addView(lines, Screens.margins(Ui.rowParams(1), a, 7, 0, 0, 0));
         info.addView(time, Ui.wide());
         card.addView(info, Screens.margins(new LinearLayout.LayoutParams(0, -2, 1.2f), a, 8, 0, 0, 0));
@@ -243,6 +245,9 @@ final class Home {
         title.addView(Ui.text(a, "انتخاب سرور", 14, Ui.TEXT, Ui.W_BOLD), Ui.rowParams(1));
         mode = Ui.pill(a, "", Ui.TEXT, Ui.SOFT, Ui.STROKE);
         Ui.click(mode, () -> actions.auto(account.pinned() != -1));
+        TextView kind = Ui.text(a, "نوع اتصال :", 12.5f, Ui.MUTED, Ui.W_MEDIUM);
+        kind.setPadding(dp(6), 0, dp(6), 0);
+        title.addView(kind);
         title.addView(mode);
         body.addView(title, gap(0, 10));
 
@@ -285,11 +290,12 @@ final class Home {
                 note.setTextColor(s.full() ? Ui.RED : Ui.AMBER);
             }
         }
-        List<Account.News> unread = account.unreadNews();
-        news.setVisibility(unread.isEmpty() ? View.GONE : View.VISIBLE);
-        if (!unread.isEmpty()) {
-            text(newsTitle, unread.get(0).title);
-            text(newsBody, unread.get(0).body);
+        List<Account.News> all = account.news();
+        news.setVisibility(all.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!all.isEmpty()) {
+            Account.News latest = all.get(all.size() - 1);
+            text(newsTitle, latest.title);
+            text(newsBody, latest.body);
         }
     }
 

@@ -137,6 +137,7 @@ public final class MainActivity extends Activity {
             if (account.signedIn()) account.refresh(true);
         }
         clock.post(tick);
+        Update.check(this);
     }
 
     @Override protected void onStop() {

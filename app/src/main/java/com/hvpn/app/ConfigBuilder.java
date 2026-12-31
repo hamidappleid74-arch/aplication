@@ -52,9 +52,8 @@ final class ConfigBuilder {
 
         JSONObject dns = c.optJSONObject("dns");
         if (dns == null) dns = new JSONObject();
-        JSONArray servers = dns.optJSONArray("servers");
-        if (servers == null || servers.length() == 0)
-            dns.put("servers", new JSONArray().put("https://1.1.1.1/dns-query").put("https://8.8.8.8/dns-query"));
+        // Always Cloudflare and Google, whatever the config says.
+        dns.put("servers", new JSONArray().put("https://1.1.1.1/dns-query").put("https://8.8.8.8/dns-query"));
         // The TUN is IPv4-only; Android blocks IPv6 while it is up.
         if (!dns.has("queryStrategy")) dns.put("queryStrategy", "UseIPv4");
         c.put("dns", dns);

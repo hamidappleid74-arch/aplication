@@ -380,7 +380,11 @@ final class Account {
             news = next;
         }
         JSONArray list = r.optJSONArray("servers");
-        if (list != null) {
+        // While connected, an empty list from a failing host must not wipe the servers.
+        // rev stays unchanged, so the list is asked for again on the next sync.
+        boolean keep = list != null && list.length() == 0 && status.equals("ok")
+                && runningSession != null && !servers.isEmpty();
+        if (list != null && !keep) {
             List<Server> next = new ArrayList<>();
             for (int i = 0; i < list.length(); i++) {
                 JSONObject s = list.getJSONObject(i);
