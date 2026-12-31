@@ -1,16 +1,20 @@
 import java.security.MessageDigest
 
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+}
+
+apply plugin: 'com.android.application'
 
 // Xray core for Android. Change the version and its hash together.
 def xrayVersion = '26.12.22'
-def xraySha256 = '6dd2e2a0d7a07713790b96109020667594db920153c5a0e924a7dbfa166330e0'
+def xraySha256 = '6dd2e2a0d7a07713790b96109020667594db920153c5a0e924a7dbfa166330e0'.toLowerCase()
 def xrayAar = file('libs/libv2ray-' + xrayVersion + '.aar')
 
 def sha256 = { File f ->
     def md = MessageDigest.getInstance('SHA-256')
     f.eachByte(1 << 16) { buf, n -> md.update(buf, 0, n) }
-    md.digest().encodeHex().toString()
+    md.digest().encodeHex().toString().toLowerCase()
 }
 
 // Downloaded while Gradle configures the project: Android Studio needs the file
@@ -45,9 +49,13 @@ android {
         targetSdk 34
         // فقط همین را برای نسخهٔ بعد تغییر دهید: 1.1، 1.2 ...
         versionName '1.1'
-        def p = versionName.tokenize('.').collect { it as int }
-        versionCode p[0] * 10000 + p[1] * 100 + (p.size() > 2 ? p[2] : 0)
+        def parts = versionName.tokenize('.').collect { it.isInteger() ? it as int : 0 }
+        def major = parts.size() > 0 ? parts[0] : 1
+        def minor = parts.size() > 1 ? parts[1] : 0
+        def patch = parts.size() > 2 ? parts[2] : 0
+        versionCode major * 10000 + minor * 100 + patch
     }
+
     splits {
         abi {
             enable true
@@ -56,6 +64,7 @@ android {
             universalApk true
         }
     }
+
     // کلید امضا از متغیرهای محیطی خوانده می‌شود و داخل مخزن قرار نمی‌گیرد.
     def ks = System.getenv('HVPN_KEYSTORE')
     if (ks) {
@@ -67,8 +76,13 @@ android {
                 keyPassword System.getenv('HVPN_STORE_PASSWORD')
             }
         }
-        buildTypes { release { signingConfig signingConfigs.release } }
+        buildTypes {
+            release {
+                signingConfig signingConfigs.release
+            }
+        }
     }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
