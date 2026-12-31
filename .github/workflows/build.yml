@@ -1,41 +1,27 @@
-
-name: Build Android APK
-
-on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
-  workflow_dispatch:
-
+name: Build APK
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout Source
-        uses: actions/checkout@v4
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Build signed release
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          HVPN_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64"
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/hvpn.jks"
+          HVPN_KEYSTORE="$RUNNER_TEMP/hvpn.jks" bash ./gradlew --no-daemon assembleRelease
+      - name: Name the universal APK
+        run: |
+          V=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" app/build.gradle)
+          cp app/build/outputs/apk/release/*universal*.apk "Hvpn-v$V.apk"
+      - uses: actions/upload-artifact@v4
         with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Grant Execute Permission
-        run: chmod +x gradlew
-
-      - name: Build APK
-        run: ./gradlew assembleDebug
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Android-APK
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          name: hvpn-apk
+          path: Hvpn-v*.apk
