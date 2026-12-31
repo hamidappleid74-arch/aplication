@@ -29,7 +29,7 @@ final class Home {
     private final Prober prober;
     private final Actions actions;
 
-    private TextView gigs, unit, percent, ofTotal, badge, timeText, warning, newsTitle, newsBody;
+    private TextView gigs, unit, percent, ofTotal, timeText, warning, newsTitle, newsBody;
     private TextView button, status, delay, mode;
     private View dot;
     private RingView ring;
@@ -172,20 +172,19 @@ final class Home {
         info.setOrientation(LinearLayout.VERTICAL);
         LinearLayout who = row();
         who.addView(Ui.icon(a, IconView.PROFILE, 18, Ui.ACCENT));
+        TextView userLabel = Ui.text(a, "کاربر :", 12, Ui.MUTED, Ui.W_MEDIUM);
+        userLabel.setPaddingRelative(dp(5), 0, 0, 0);
+        who.addView(userLabel);
         TextView name = Ui.text(a, account.username(), 13, Ui.TEXT, Ui.W_BOLD);
         name.setSingleLine(true);
         name.setPaddingRelative(dp(5), 0, dp(5), 0);
         who.addView(name, Ui.rowParams(1));
-        badge = Ui.pill(a, "VIP", Ui.GREEN, 0x1F14B88A, 0);
-        badge.setTextSize(10);
-        badge.setPadding(dp(7), dp(2), dp(7), dp(2));
-        who.addView(badge);
         info.addView(who, gap(0, 8));
         LinearLayout time = row();
         time.addView(Ui.icon(a, IconView.CLOCK, 20, Ui.ACCENT));
         LinearLayout lines = new LinearLayout(a);
         lines.setOrientation(LinearLayout.VERTICAL);
-        timeText = Ui.text(a, "", 11.5f, Ui.TEXT, Ui.W_BOLD);
+        timeText = Ui.text(a, "", 16, Ui.TEXT, Ui.W_BOLD);
         lines.addView(timeText);
         lines.addView(Ui.text(a, "زمان باقی‌مانده", 13, Ui.MUTED), gap(4, 0));
         time.addView(lines, Screens.margins(Ui.rowParams(1), a, 7, 0, 0, 0));
@@ -276,9 +275,8 @@ final class Home {
         text(percent, String.format(java.util.Locale.US, "%.1f%%", share * 100));
         text(ofTotal, "باقیمانده از " + Ui.sizeShort(quota));
         text(timeText, seconds < 0 ? Ui.num(account.days()) + " روز · آمادهٔ شروع"
-                : Ui.num(seconds / 86400) + " روز و " + Ui.clock(seconds % 86400));
-        text(badge, blocked == null ? "VIP" : "غیرفعال");
-        badge.setTextColor(blocked == null ? Ui.GREEN : Ui.RED);
+                // بالای ۲۴ ساعت فقط روز؛ کمتر از آن شمارش معکوس.
+                : seconds >= 86400 ? Ui.num(seconds / 86400) + " روز" : Ui.clock(seconds));
         warning.setVisibility(blocked == null && account.online() ? View.GONE : View.VISIBLE);
         text(warning, blocked != null ? blocked : "ارتباط با سایت برقرار نیست");
         // The red strip for no internet already says enough.

@@ -118,10 +118,12 @@ final class AuthScreen {
         Ui.click(enter, () -> submit(name.getText().toString().trim(), pass.getText().toString(), enter, label, message));
         root.addView(enter, new LinearLayout.LayoutParams(-1, dp(58)));
 
-        TextView buy = Ui.text(a, "خرید و تمدید اشتراک", 14, Ui.ACCENT, Ui.W_MEDIUM);
-        buy.setPadding(dp(12), dp(12), dp(12), dp(12));
+        TextView buy = Ui.text(a, "خرید و تمدید اشتراک  👑", 16, Ui.VIOLET, Ui.W_BOLD);
+        buy.setGravity(Gravity.CENTER);
+        buy.setPadding(dp(28), 0, dp(28), 0);
+        buy.setBackground(Ui.rippleOf(Ui.box(a, 26, 0x0F8B3DFF, Ui.VIOLET, 1.5f)));
         Ui.click(buy, shop::buy);
-        root.addView(buy, Screens.margins(Ui.wrap(), a, 0, 10, 0, 0));
+        root.addView(buy, Screens.margins(new LinearLayout.LayoutParams(-2, dp(50)), a, 0, 14, 0, 0));
     }
 
     private void submit(String name, String password, View button, TextView label, TextView message) {
