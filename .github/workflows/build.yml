@@ -13,6 +13,8 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           HVPN_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          HVPN_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          HVPN_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           test -n "$KEYSTORE_B64"
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/hvpn.jks"
@@ -20,7 +22,9 @@ jobs:
       - name: Name the universal APK
         run: |
           V=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" app/build.gradle)
-          cp app/build/outputs/apk/release/*universal*.apk "Hvpn-v$V.apk"
+          APK_SRC=$(ls app/build/outputs/apk/release/*universal*.apk 2>/dev/null | head -n 1 || true)
+          test -n "$APK_SRC"
+          cp "$APK_SRC" "Hvpn-v$V.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: hvpn-apk
