@@ -85,10 +85,14 @@ public final class MainActivity extends Activity {
         body.setGravity(Gravity.CENTER_HORIZONTAL);
         body.setPadding(dp(18), dp(14), dp(18), dp(14));
         home.build(body);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.addView(body);
-        Screens.show(this, scroll);
+        if (home.fixed()) {
+            Screens.show(this, body);
+        } else {
+            ScrollView scroll = new ScrollView(this);
+            scroll.setFillViewport(true);
+            scroll.addView(body);
+            Screens.show(this, scroll);
+        }
         home.online(net.up());
         refresh();
     }

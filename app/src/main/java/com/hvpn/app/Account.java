@@ -52,7 +52,10 @@ final class Account {
         return instance;
     }
 
-    private final String url, publicKey, device;
+    private final String url, publicKey, device, model;
+    // مصرف نمایشی: با شمارش گوشی پیوسته بالا می‌رود و با عقب‌ماندن سرور برنمی‌گردد.
+    private long localUsed = -1, lastServerUsed, shownQuota, lastTraffic;
+    private List<String> deviceNames = new ArrayList<>();
     private final Vault vault;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ScheduledExecutorService net = Executors.newSingleThreadScheduledExecutor();
@@ -88,6 +91,7 @@ final class Account {
         publicKey = c.getString(R.string.server_public_key).trim();
         vault = new Vault(c);
         device = deviceId(c, vault);
+        model = modelName(c);
         token = vault.get("token");
         username = vault.get("username");
         ledger = new Ledger(username == null ? null : vault.get("ledger." + username));
@@ -135,7 +139,29 @@ final class Account {
     synchronized long quota() { return quota; }
     synchronized long used() { return used; }
     synchronized int maxDevices() { return maxDevices; }
-    synchronized long remaining() { return Math.max(0, quota - used - ledger.pending()); }
+    synchronized long remaining() {
+        long now = System.currentTimeMillis();
+        // دورهٔ تازه، تغییر حجم یا سه دقیقه بدون مصرف: از عدد سرور شروع می‌شود.
+        if (localUsed < 0 || quota != shownQuota || used < lastServerUsed || now - lastTraffic > 180000)
+            localUsed = used + ledger.pending();
+        else localUsed = Math.max(localUsed, used);
+        lastServerUsed = used;
+        shownQuota = quota;
+        return Math.max(0, quota - localUsed);
+    }
+
+    synchronized List<String> devices() { return new ArrayList<>(deviceNames); }
+    synchronized int deviceLimit() { return maxDevices; }
+
+    /** e.g. "Samsung Galaxy A54 5G", "Xiaomi Redmi Note 12". */
+    private static String modelName(Context c) {
+        String name = Settings.Global.getString(c.getContentResolver(), "device_name");
+        if (name == null || name.trim().isEmpty()) name = Build.MODEL;
+        String brand = Build.MANUFACTURER;
+        if (!brand.isEmpty()) brand = brand.substring(0, 1).toUpperCase(java.util.Locale.US) + brand.substring(1);
+        return name.toLowerCase(java.util.Locale.US).startsWith(brand.toLowerCase(java.util.Locale.US))
+                ? name : brand + " " + name;
+    }
 
     /** Whole days of subscription bought; shown before the countdown starts. */
     synchronized long days() { return days; }
@@ -239,7 +265,7 @@ final class Account {
             try {
                 JSONObject r = Api.post(url, publicKey, new JSONObject()
                         .put("op", "login").put("username", name).put("password", password)
-                        .put("v", 2).put("device", device).put("model", Build.MANUFACTURER + " " + Build.MODEL));
+                        .put("v", 2).put("device", device).put("model", model));
                 if (r.optBoolean("ok")) {
                     synchronized (this) {
                         token = r.getString("token");
@@ -298,6 +324,9 @@ final class Account {
     /** Counts traffic of the running session; saved at most every few seconds. */
     synchronized void addTraffic(long up, long down) {
         if (runningSession == null || up + down <= 0) return;
+        remaining(); // مبنا پیش از افزودن مصرف تازه
+        localUsed += up + down;
+        lastTraffic = System.currentTimeMillis();
         try {
             ledger.add(runningSession, runningServer, up, down);
         } catch (JSONException e) {
@@ -333,7 +362,7 @@ final class Account {
             synchronized (this) {
                 if (token == null) return;
                 sent = ledger.report();
-                request.put("token", token).put("rev", rev).put("usage", sent).put("v", 2);
+                request.put("token", token).put("rev", rev).put("usage", sent).put("v", 2).put("model", model);
                 if (checkPayment) request.put("check", 1);
             }
             JSONObject r = Api.post(url, publicKey, request);
@@ -367,6 +396,12 @@ final class Account {
         days = u.getLong("days");
         expiresAt = u.isNull("expires_at") ? 0 : u.getLong("expires_at");
         maxDevices = u.optInt("max_devices", 5);
+        JSONArray dv = r.optJSONArray("devices");
+        if (dv != null) {
+            List<String> names = new ArrayList<>();
+            for (int i = 0; i < dv.length(); i++) names.add(dv.getString(i));
+            deviceNames = names;
+        }
         if (r.has("fresh_offset")) clockOffset = r.getLong("fresh_offset");
         else if (r.has("now")) clockOffset = r.getLong("now") - System.currentTimeMillis() / 1000;
         if (r.has("limits")) limits = r.getJSONArray("limits");
@@ -405,7 +440,7 @@ final class Account {
         JSONObject cached = new JSONObject().put("status", status).put("fresh_offset", clockOffset)
                 .put("now", System.currentTimeMillis() / 1000 + clockOffset)
                 .put("user", u).put("news", nw)
-                .put("servers", all).put("limits", limits).put("rev", rev);
+                .put("servers", all).put("devices", new JSONArray(deviceNames)).put("limits", limits).put("rev", rev);
         vault.put("state", cached.toString());
     }
 
@@ -437,6 +472,8 @@ final class Account {
         servers = new ArrayList<>();
         news = new ArrayList<>();
         pinned = -1;
+        localUsed = -1;
+        deviceNames = new ArrayList<>();
         vault.put("token", null);
         vault.put("state", null);
     }

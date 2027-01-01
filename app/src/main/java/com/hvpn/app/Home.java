@@ -61,6 +61,41 @@ final class Home {
         if (!s.contentEquals(v.getText())) v.setText(s);
     }
 
+    /** روی صفحه‌های به‌اندازهٔ کافی بلند فقط فهرست سرورها اسکرول می‌شود. */
+    boolean fixed() { return a.getResources().getConfiguration().screenHeightDp >= 660; }
+
+    private TextView title, deviceMax, deviceUsed;
+
+    private View bottomRow() {
+        LinearLayout row = new LinearLayout(a);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout card = new LinearLayout(a);
+        card.setGravity(Gravity.CENTER);
+        card.setMinimumHeight(dp(52));
+        card.setBackground(Ui.rippleOf(Ui.box(a, 16, Ui.CARD, Ui.STROKE, 1)));
+        card.addView(Ui.icon(a, IconView.PHONE, 20, Ui.TEXT));
+        LinearLayout words = new LinearLayout(a);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPaddingRelative(dp(8), 0, 0, 0);
+        deviceMax = Ui.text(a, "", 12, Ui.TEXT, Ui.W_BOLD);
+        deviceUsed = Ui.text(a, "", 11, Ui.MUTED);
+        words.addView(deviceMax);
+        words.addView(deviceUsed);
+        card.addView(words);
+        Ui.click(card, () -> {
+            List<String> names = account.devices();
+            new android.app.AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle("دستگاه‌های شما")
+                    .setItems(names.isEmpty() ? new String[]{"هنوز دریافت نشده"} : names.toArray(new String[0]), null)
+                    .setPositiveButton("بستن", null)
+                    .show();
+        });
+        row.addView(card, Ui.rowParams(1));
+        LinearLayout test = Screens.ghost(a, IconView.REFRESH, "تست دوباره سرورها", Ui.TEXT, actions::testServers);
+        row.addView(test, Screens.margins(Ui.rowParams(1), a, 8, 0, 0, 0));
+        return row;
+    }
+
     void build(LinearLayout body) {
         body.addView(header(), gap(0, 14));
         offline = Net.banner(a);
@@ -113,7 +148,7 @@ final class Home {
     private View announcement() {
         news = new LinearLayout(a);
         news.setGravity(Gravity.CENTER_VERTICAL);
-        news.setPadding(dp(14), dp(14), dp(14), dp(14));
+        news.setPadding(dp(12), dp(9), dp(12), dp(9));
         news.setBackground(Ui.rippleOf(Ui.grad(a, 20, Ui.VIOLET, Ui.ACCENT, false)));
         Ui.shadow(a, news);
         FrameLayout bell = new FrameLayout(a);
@@ -124,11 +159,11 @@ final class Home {
         words.setOrientation(LinearLayout.VERTICAL);
         newsTitle = Ui.text(a, "", 14, Ui.WHITE, Ui.W_BOLD);
         newsBody = Ui.text(a, "", 12, 0xE6FFFFFF);
-        newsBody.setMaxLines(3);
+        newsBody.setMaxLines(1);
         newsBody.setEllipsize(android.text.TextUtils.TruncateAt.END);
         newsBody.setLineSpacing(0, 1.25f);
         words.addView(newsTitle);
-        words.addView(newsBody, gap(6, 0));
+        words.addView(newsBody, gap(3, 0));
         news.addView(words, Screens.margins(Ui.rowParams(1), a, 12, 0, 0, 0));
         Ui.click(news, () -> {
             List<Account.News> all = account.news();
@@ -204,12 +239,12 @@ final class Home {
 
     private void connectButton(LinearLayout body) {
         halo = new FrameLayout(a);
-        halo.addView(new View(a), new FrameLayout.LayoutParams(dp(204), dp(204), Gravity.CENTER));
-        halo.addView(new View(a), new FrameLayout.LayoutParams(dp(176), dp(176), Gravity.CENTER));
-        button = centered("", 19, Ui.WHITE, Ui.W_BOLD);
+        halo.addView(new View(a), new FrameLayout.LayoutParams(dp(140), dp(140), Gravity.CENTER));
+        halo.addView(new View(a), new FrameLayout.LayoutParams(dp(122), dp(122), Gravity.CENTER));
+        button = centered("", 16, Ui.WHITE, Ui.W_BOLD);
         Ui.click(button, actions::toggle);
-        halo.addView(button, new FrameLayout.LayoutParams(dp(140), dp(140), Gravity.CENTER));
-        body.addView(halo, new LinearLayout.LayoutParams(-1, dp(220)));
+        halo.addView(button, new FrameLayout.LayoutParams(dp(98), dp(98), Gravity.CENTER));
+        body.addView(halo, new LinearLayout.LayoutParams(-1, dp(148)));
 
         LinearLayout state = new LinearLayout(a);
         state.setGravity(Gravity.CENTER);
@@ -238,10 +273,12 @@ final class Home {
     }
 
     private void servers(LinearLayout body) {
-        body.addView(divider(), Screens.margins(new LinearLayout.LayoutParams(-1, dp(1)), a, 0, 12, 0, 12));
+        body.addView(divider(), Screens.margins(new LinearLayout.LayoutParams(-1, dp(1)), a, 0, 6, 0, 6));
         LinearLayout title = new LinearLayout(a);
         title.setGravity(Gravity.CENTER_VERTICAL);
-        title.addView(Ui.text(a, "انتخاب سرور", 14, Ui.TEXT, Ui.W_BOLD), Ui.rowParams(1));
+        TextView heading = Ui.text(a, "انتخاب سرور", 14, Ui.TEXT, Ui.W_BOLD);
+        this.title = heading;
+        title.addView(heading, Ui.rowParams(1));
         mode = Ui.pill(a, "", Ui.TEXT, Ui.SOFT, Ui.STROKE);
         Ui.click(mode, () -> actions.auto(account.pinned() != -1));
         TextView kind = Ui.text(a, "نوع اتصال :", 12.5f, Ui.MUTED, Ui.W_MEDIUM);
@@ -252,10 +289,11 @@ final class Home {
 
         list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
-        body.addView(list, Ui.wide());
+        android.widget.ScrollView scroll = new android.widget.ScrollView(a);
+        scroll.addView(list, new FrameLayout.LayoutParams(-1, -2));
+        body.addView(scroll, fixed() ? new LinearLayout.LayoutParams(-1, 0, 1) : Ui.wide());
 
-        LinearLayout test = Screens.ghost(a, IconView.REFRESH, "تست دوباره سرورها", Ui.TEXT, actions::testServers);
-        body.addView(test, gap(6, 4));
+        body.addView(bottomRow(), gap(6, 0));
     }
 
     void online(boolean up) {
@@ -281,6 +319,8 @@ final class Home {
         text(warning, blocked != null ? blocked : "ارتباط با سایت برقرار نیست");
         // The red strip for no internet already says enough.
         if (blocked == null && offline.getVisibility() == View.VISIBLE) warning.setVisibility(View.GONE);
+        text(deviceMax, "تعداد دستگاه مجاز " + Ui.num(account.deviceLimit()));
+        text(deviceUsed, "استفاده شده : " + Ui.num(account.devices().size()) + " عدد");
         for (Account.Server s : account.servers()) {
             TextView note = limitNotes.get(s.id);
             if (note != null) {
@@ -329,18 +369,25 @@ final class Home {
         limitNotes.clear();
         List<Account.Server> servers = account.servers();
         if (servers.isEmpty()) {
+            title.setText("انتخاب سرور");
             list.addView(centered("سروری برای نمایش وجود ندارد", 13, Ui.MUTED, Ui.W_REGULAR), gap(8, 8));
             return;
         }
         Map<Integer, Long> delays = prober.delays();
+        int alive = 0;
+        for (Account.Server s : servers) {
+            Long d = delays.get(s.id);
+            if (!s.full() && d != null && d > 0) alive++;
+        }
+        title.setText("انتخاب سرور (" + Ui.num(alive) + " فعال)");
         for (Account.Server s : servers) {
             boolean full = s.full();
             boolean selected = !full && (HvpnService.currentServer == -1
                     ? s.id == account.pinned() : s.id == HvpnService.currentServer);
             LinearLayout row = new LinearLayout(a);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(60));
-            row.setPadding(dp(14), dp(10), dp(14), dp(10));
+            row.setMinimumHeight(dp(52));
+            row.setPadding(dp(14), dp(7), dp(14), dp(7));
             row.setBackground(Ui.rippleOf(Ui.box(a, 16, selected ? 0xFFF0FCFA : Ui.CARD,
                     selected ? Ui.TEAL : Ui.STROKE, selected ? 1.5f : 1)));
             row.addView(new FlagView(a, s.name), new LinearLayout.LayoutParams(dp(30), dp(30)));
