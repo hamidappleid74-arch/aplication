@@ -68,6 +68,9 @@ android {
             }
         }
         buildTypes { release { signingConfig signingConfigs.release } }
+    } else if (gradle.startParameter.taskNames.any { it.contains('Release') }) {
+        // بدون کلید بیلد متوقف می‌شود تا APK امضانشده ساخته نشود.
+        throw new GradleException('HVPN_KEYSTORE is not set: build with .github/workflows/build.yml')
     }
     // هستهٔ Xray داخل APK فشرده می‌شود تا حجم دانلود کم شود.
     packagingOptions {
